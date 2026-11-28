@@ -25,9 +25,9 @@ interface UpdateDao {
     @Query("UPDATE updates SET status = :status WHERE download_id = :downloadId")
     fun changeStatus(downloadId: String, status: Int)
 
-    @Query("SELECT * FROM updates ORDER BY timestamp DESC")
+    @Query("SELECT * FROM updates ORDER BY timestamp DESC, (base_timestamp IS NOT NULL) DESC")
     fun getUpdates(): List<UpdateEntity>
 
-    @Query("SELECT * FROM updates ORDER BY timestamp DESC")
+    @Query("SELECT * FROM updates ORDER BY timestamp DESC, (base_timestamp IS NOT NULL) DESC")
     fun observeUpdates(): Flow<List<UpdateEntity>>
 }
