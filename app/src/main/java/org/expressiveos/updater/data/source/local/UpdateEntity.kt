@@ -70,7 +70,10 @@ data class UpdateEntity(
     val payloadPropertiesSize: Long?,
 
     @ColumnInfo(name = "download_url")
-    val downloadUrl: String?
+    val downloadUrl: String?,
+
+    @ColumnInfo(name = "base_timestamp")
+    val baseTimestamp: Long? = null
 )
 
 fun Update.toEntity() = UpdateEntity(
@@ -90,7 +93,8 @@ fun Update.toEntity() = UpdateEntity(
     payloadSize = payloadSize,
     payloadPropertiesOffset = payloadPropertiesOffset,
     payloadPropertiesSize = payloadPropertiesSize,
-    downloadUrl = downloadUrl
+    downloadUrl = downloadUrl,
+    baseTimestamp = baseTimestamp
 )
 
 // The table doesn't keep isAvailableOnline. UpdatesRepository.fetchUpdates() removes every
@@ -114,5 +118,6 @@ fun UpdateEntity.toUpdate() = Update(
     payloadSize = payloadSize,
     payloadPropertiesOffset = payloadPropertiesOffset,
     payloadPropertiesSize = payloadPropertiesSize,
-    downloadUrl = downloadUrl
+    downloadUrl = downloadUrl,
+    baseTimestamp = baseTimestamp
 )

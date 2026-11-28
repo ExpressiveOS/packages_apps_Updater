@@ -90,6 +90,7 @@ fun NetworkUpdate.toUpdate(): Update {
         payloadPropertiesOffset = payloadPropertiesRange?.offset,
         payloadPropertiesSize = payloadPropertiesRange?.size,
         isAvailableOnline = true,
+        baseTimestamp = baseTimestamp,
     )
 }
 
