@@ -45,6 +45,8 @@ class SystemUpdateInfoPublisher(
             updates.values
                 .filter {
                     it.timestamp > DeviceInfoUtils.buildDateTimestamp &&
+                        (it.baseTimestamp == null ||
+                            it.baseTimestamp == DeviceInfoUtils.buildDateTimestamp) &&
                         it.systemUpdateStatus != SystemUpdateManager.STATUS_IDLE
                 }
                 .maxByOrNull { it.systemUpdateStatus }

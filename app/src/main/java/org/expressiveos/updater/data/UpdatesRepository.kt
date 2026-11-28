@@ -12,7 +12,6 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
 import org.expressiveos.updater.data.source.local.UpdatesLocalDataSource
-import org.expressiveos.updater.data.source.network.NetworkUpdate
 import org.expressiveos.updater.data.source.network.UpdatesNetworkDataSource
 import org.expressiveos.updater.data.source.network.toSupportInfo
 import org.expressiveos.updater.data.source.network.toUpdate
@@ -35,7 +34,7 @@ class UpdatesRepository(
 ) {
     fun observeLocalUpdates(): Flow<List<Update>> =
         localDataSource.observeUpdates().map { updates ->
-            updates.filter { filterUpdates(it) }
+            preferIncrementals(updates.filter { filterUpdates(it) })
         }
 
     /**
@@ -78,8 +77,9 @@ class UpdatesRepository(
         appStateRepository.setSupportInfo(
             networkResponse.maxByOrNull { it.timestamp }?.toSupportInfo() ?: SupportInfo()
         )
-        val networkUpdates = networkResponse.filter { isForThisBuild(it) }
-            .map { it.toUpdate() }.filter { filterUpdates(it) }
+        val networkUpdates = preferIncrementals(
+            networkResponse.map { it.toUpdate() }.filter { filterUpdates(it) }
+        )
 
         val networkIds = networkUpdates.map { it.downloadId }.toSet()
 
@@ -116,18 +116,17 @@ class UpdatesRepository(
         return System.currentTimeMillis()
     }
 
-    // An incremental update only installs over the exact build it was made from: update_engine
-    // refuses any other after the download
-    private fun isForThisBuild(update: NetworkUpdate): Boolean {
-        val base = update.baseTimestamp ?: return true
-        if (base != DeviceInfoUtils.buildDateTimestamp) {
-            Log.d(TAG, "${update.filename} is an incremental update for another build")
+    private fun filterUpdates(update: Update): Boolean {
+        // An incremental update only installs over the exact build it was made from: update_engine
+        // refuses any other after the download. Checked here so cached rows are pruned after reboot
+        // even without a network refresh.
+        if (update.baseTimestamp != null &&
+            update.baseTimestamp != DeviceInfoUtils.buildDateTimestamp
+        ) {
+            Log.d(TAG, "${update.name} is an incremental update for another build")
             return false
         }
-        return true
-    }
 
-    private fun filterUpdates(update: Update): Boolean {
         val isCurrentBuild = update.timestamp == DeviceInfoUtils.buildDateTimestamp
         val isOlderBuild = update.timestamp < DeviceInfoUtils.buildDateTimestamp
 
@@ -146,5 +145,21 @@ class UpdatesRepository(
             return false
         }
         return true
+    }
+
+    internal companion object {
+        /**
+         * When both an applicable incremental package and a full package are offered for the
+         * same target build timestamp, prefer the incremental and drop the redundant full one.
+         */
+        internal fun preferIncrementals(updates: List<Update>): List<Update> {
+            val incrementalTimestamps = updates
+                .mapNotNull { if (it.baseTimestamp != null) it.timestamp else null }
+                .toSet()
+            if (incrementalTimestamps.isEmpty()) return updates
+            return updates.filterNot {
+                it.baseTimestamp == null && it.timestamp in incrementalTimestamps
+            }
+        }
     }
 }
