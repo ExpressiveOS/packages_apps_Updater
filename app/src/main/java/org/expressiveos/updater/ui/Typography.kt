@@ -12,12 +12,8 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontFamily
 import com.android.axion.compose.theme.EmphasizedTabularStyle
-import com.android.axion.compose.theme.GoogleSansFlexFontFamily
 import com.android.axion.compose.theme.withTabularNums
-
-internal val DisplaySmallEmphasizedFontFamily: FontFamily = GoogleSansFlexFontFamily
 
 @Composable
 internal fun updaterTabularLabelStyle(): TextStyle =

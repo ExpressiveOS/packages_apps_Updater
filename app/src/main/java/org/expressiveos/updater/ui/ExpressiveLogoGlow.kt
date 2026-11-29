@@ -40,6 +40,7 @@ import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -120,15 +121,14 @@ private const val GRAD_X2 = 890f
 private const val GRAD_Y2 = 180f
 private const val SWEEP_MS = 5000L
 
-private const val MAIN_STROKE = 2.4f
-private const val FILL_ALPHA = 38 // 15%
-private const val GLOW_STROKE = 9f
-private const val GLOW_SIGMA = 7f
-private const val GLOW_ALPHA = 140 // 55%
-private const val FRINGE_STROKE = 3f
-private const val FRINGE_SIGMA = 2.5f
-private const val FRINGE_SHIFT = 2f
-private const val FRINGE_ALPHA = 128 // 50%
+private const val MAIN_STROKE = 1.6f
+private const val GLOW_STROKE = 6f
+private const val GLOW_SIGMA = 5f
+private const val GLOW_ALPHA = 64 // subtle ambient halo behind crisp solid fill
+private const val FRINGE_STROKE = 2f
+private const val FRINGE_SIGMA = 1.5f
+private const val FRINGE_SHIFT = 1f
+private const val FRINGE_ALPHA = 48
 
 private const val SHINE_MS = 5000L
 private const val SHINE_ACTIVE = 0.3f
@@ -148,9 +148,9 @@ private val SPARKLES = arrayOf(
 
 /**
  * Morphing Material 3 Expressive [RoundedPolygon] hero emblem (`COOKIE_7 <-> SOFT_BURST`)
- * with ambient Monet halo glow. Subtly pulses and morphs while [active] (`checking` / `downloading` /
- * `installing`), snapping cleanly to its resting `COOKIE_7` geometry when [rememberExpressiveReducedMotion]
- * is `true`.
+ * using unified Monet `primary` / `onPrimary` accent tokens matching the screen's primary CTA.
+ * Subtly pulses and morphs while [active] (`checking` / `downloading` / `installing`), snapping
+ * cleanly to its resting `COOKIE_7` geometry when [rememberExpressiveReducedMotion] is `true`.
  */
 @Composable
 fun ExpressiveHeroEmblem(
@@ -219,7 +219,7 @@ fun ExpressiveHeroEmblem(
     }
 
     val primaryGlow = MaterialTheme.colorScheme.primary.copy(alpha = if (active) 0.28f else 0.16f)
-    val tertiaryGlow = MaterialTheme.colorScheme.tertiary.copy(alpha = if (active) 0.22f else 0.10f)
+    val midGlow = MaterialTheme.colorScheme.primary.copy(alpha = if (active) 0.12f else 0.06f)
 
     Box(
         modifier = modifier
@@ -243,7 +243,7 @@ fun ExpressiveHeroEmblem(
             ),
         contentAlignment = Alignment.Center,
     ) {
-        // Ambient radial Monet glow
+        // Ambient radial Monet glow unified on primary token
         Box(
             modifier = Modifier
                 .size(size + 22.dp)
@@ -254,7 +254,7 @@ fun ExpressiveHeroEmblem(
                 .clip(CircleShape)
                 .background(
                     Brush.radialGradient(
-                        colors = listOf(primaryGlow, tertiaryGlow, ComposeColor.Transparent),
+                        colors = listOf(primaryGlow, midGlow, ComposeColor.Transparent),
                     ),
                 ),
         )
@@ -263,20 +263,13 @@ fun ExpressiveHeroEmblem(
             modifier = Modifier
                 .size(size)
                 .clip(shape)
-                .background(
-                    Brush.linearGradient(
-                        colors = listOf(
-                            MaterialTheme.colorScheme.primaryContainer,
-                            MaterialTheme.colorScheme.tertiaryContainer,
-                        ),
-                    ),
-                ),
+                .background(MaterialTheme.colorScheme.primary),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                tint = MaterialTheme.colorScheme.onPrimary,
                 modifier = Modifier.size(size * 0.44f),
             )
         }
@@ -284,12 +277,10 @@ fun ExpressiveHeroEmblem(
 }
 
 /**
- * The ExpressiveOS wordmark in the Bloom mark's colours: its four petals
- * (violet, blue, green, coral) as a gradient sweeping across the outline, a
- * soft glow with a blue and violet fringe, a periodic shine streak and a few
- * twinkling sparkles. Plays one seamless [SWEEP_MS] sweep (or loops smoothly while
- * [activePulse] is `true`) and snaps immediately to its settled frame when
- * [rememberExpressiveReducedMotion] is `true`.
+ * The ExpressiveOS wordmark rendered with crisp solid [MaterialTheme.colorScheme.onSurface] fill
+ * and a subtle accent sweep/shine. Plays one seamless [SWEEP_MS] sweep (or loops smoothly while
+ * [activePulse] is `true`), snaps immediately to its settled frame when
+ * [rememberExpressiveReducedMotion] is `true`, and recycles offscreen mask bitmaps on dispose.
  */
 @Composable
 fun ExpressiveLogoGlow(
@@ -303,6 +294,11 @@ fun ExpressiveLogoGlow(
     val haptics = rememberExpressiveHaptics()
     val renderer = remember {
         GlowRenderer(context.resources.getStringArray(R.array.expressiveos_logo_paths))
+    }
+    DisposableEffect(renderer) {
+        onDispose {
+            renderer.release()
+        }
     }
     val ink = MaterialTheme.colorScheme.onSurface.toArgb() or 0xFF000000.toInt()
     val palette = remember { readHolidayPalette(context) ?: BLOOM }
@@ -367,7 +363,15 @@ fun ExpressiveLogoGlow(
         Canvas(modifier = canvasModifier) {
             val t = if (reducedMotion) SWEEP_MS else time
             drawIntoCanvas { canvas ->
-                renderer.draw(canvas.nativeCanvas, size.width, size.height, t, ink, palette, activePulse && !reducedMotion)
+                renderer.draw(
+                    canvas.nativeCanvas,
+                    size.width,
+                    size.height,
+                    t,
+                    ink,
+                    palette,
+                    activePulse && !reducedMotion,
+                )
             }
         }
     }
@@ -399,9 +403,8 @@ private class GlowRenderer(pathData: Array<String>) {
     }
     private val leftFringePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
     private val rightFringePaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val solidFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
-        alpha = FILL_ALPHA
     }
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -439,6 +442,16 @@ private class GlowRenderer(pathData: Array<String>) {
     private var oy = 0f
     private var ink = 0
     private var palette = BLOOM
+
+    fun release() {
+        glowMask?.let { if (!it.isRecycled) it.recycle() }
+        fringeMask?.let { if (!it.isRecycled) it.recycle() }
+        glowMask = null
+        fringeMask = null
+        maskW = 0
+        maskH = 0
+        holo = null
+    }
 
     private fun buildAlphaMask(bw: Int, bh: Int, strokeWidth: Float, radius: Float): Bitmap {
         val mask = Bitmap.createBitmap(bw, bh, Bitmap.Config.ALPHA_8)
@@ -478,14 +491,14 @@ private class GlowRenderer(pathData: Array<String>) {
         val bw = w.toInt()
         val bh = h.toInt()
         if (bw <= 0 || bh <= 0 || scale <= 0f) {
-            glowMask = null
-            fringeMask = null
-            maskW = 0
-            maskH = 0
-            holo = null
+            release()
             return
         }
-        if (bw != maskW || bh != maskH || glowMask == null || fringeMask == null) {
+        val needsMasks = bw != maskW || bh != maskH ||
+            glowMask == null || glowMask?.isRecycled == true ||
+            fringeMask == null || fringeMask?.isRecycled == true
+        if (needsMasks) {
+            release()
             maskW = bw
             maskH = bh
             glowMask = buildAlphaMask(bw, bh, GLOW_STROKE * scale, blurRadius(GLOW_SIGMA * scale))
@@ -498,6 +511,7 @@ private class GlowRenderer(pathData: Array<String>) {
     private fun applyInk(color: Int, colors: GlowPalette) {
         ink = color
         palette = colors
+        solidFillPaint.color = color
         shineFill.color = color
         shineFill.alpha = SHINE_FILL_ALPHA
         shineStroke.color = color
@@ -522,7 +536,7 @@ private class GlowRenderer(pathData: Array<String>) {
         continuous: Boolean,
     ) {
         if (inkColor != ink || colors !== palette) applyInk(inkColor, colors)
-        if (w != width || h != height) {
+        if (w != width || h != height || glowMask?.isRecycled == true || fringeMask?.isRecycled == true) {
             layout(w, h)
         } else if (holo == null) {
             rebuildHolo()
@@ -537,16 +551,15 @@ private class GlowRenderer(pathData: Array<String>) {
         )
         holo.setLocalMatrix(shaderMatrix)
         glowPaint.shader = holo
-        fillPaint.shader = holo
         strokePaint.shader = holo
 
-        glowMask?.let { canvas.drawBitmap(it, 0f, 0f, glowPaint) }
-        fringeMask?.let { mask ->
+        glowMask?.takeIf { !it.isRecycled }?.let { canvas.drawBitmap(it, 0f, 0f, glowPaint) }
+        fringeMask?.takeIf { !it.isRecycled }?.let { mask ->
             canvas.drawBitmap(mask, -FRINGE_SHIFT * scale, 0f, leftFringePaint)
             canvas.drawBitmap(mask, FRINGE_SHIFT * scale, 0f, rightFringePaint)
         }
 
-        canvas.drawPath(logo, fillPaint)
+        canvas.drawPath(logo, solidFillPaint)
         canvas.drawPath(logo, strokePaint)
 
         drawShine(canvas, t, continuous)

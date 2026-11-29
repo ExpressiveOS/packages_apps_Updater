@@ -43,6 +43,7 @@ class UpdaterApplication : Application() {
     }
     val updatesRepository by lazy {
         UpdatesRepository(
+            context = applicationContext,
             networkMonitor = networkMonitor,
             notificationHelper = notificationHelper,
             networkDataSource = networkDataSource,
@@ -55,6 +56,8 @@ class UpdaterApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         notificationHelper.setUpNotificationChannels()
+        // Warm async DataStore cache off the main thread before UI/Service reads.
+        userPreferencesRepository
         SpaEnvironmentFactory.reset(object : SpaEnvironment(applicationContext) {
             override val pageProviderRepository = lazy {
                 SettingsPageProviderRepository(emptyList())

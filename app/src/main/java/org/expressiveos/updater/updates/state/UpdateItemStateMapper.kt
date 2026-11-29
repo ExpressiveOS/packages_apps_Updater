@@ -110,6 +110,45 @@ class UpdateItemStateMapper(
                 },
             )
 
+            UpdateOperationPhase.INSTALLATION_FAILED -> {
+                val hasVerifiedLocalFile = update.hasVerifiedPackage()
+                ActionButtons(
+                    primary = when {
+                        state.requiresManualInstall -> action(
+                            type = UpdateActionType.OPEN_GUIDE,
+                        )
+
+                        !state.canInstall -> action(
+                            type = UpdateActionType.SHOW_INFO,
+                            enabled = !state.isBusy,
+                        )
+
+                        hasVerifiedLocalFile -> action(
+                            type = UpdateActionType.START_INSTALL,
+                            enabled = !state.isBusy,
+                        )
+
+                        canStreamUpdate -> action(
+                            type = UpdateActionType.START_INSTALL,
+                            enabled = networkState.isOnline && !state.isBusy,
+                        )
+
+                        else -> action(
+                            type = UpdateActionType.START_DOWNLOAD,
+                            enabled = networkState.isOnline && update.downloadUrl != null,
+                        )
+                    },
+                    secondary = if (hasVerifiedLocalFile) {
+                        action(
+                            type = UpdateActionType.DELETE,
+                            enabled = !state.isBusy,
+                        )
+                    } else {
+                        null
+                    },
+                )
+            }
+
             UpdateOperationPhase.INSTALLING_RECOVERY -> ActionButtons(
                 primary = action(UpdateActionType.CANCEL_INSTALL),
             )

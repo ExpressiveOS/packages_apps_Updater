@@ -13,6 +13,14 @@ import org.expressiveos.updater.deviceinfo.DeviceInfoUtils
 import java.io.IOException
 import java.util.concurrent.TimeUnit
 
+class HttpStatusException(
+    val code: Int,
+    message: String = "Unexpected HTTP status: $code",
+) : IOException(message) {
+    val isRetryable: Boolean
+        get() = code == 408 || code == 429 || code in 500..599
+}
+
 class UpdatesNetworkDataSource(private val context: Context) {
     private val serverUrl: String
         get() {
@@ -37,7 +45,7 @@ class UpdatesNetworkDataSource(private val context: Context) {
 
         val responseBody = client.newCall(request).execute().use { response ->
             if (!response.isSuccessful) {
-                throw IOException("Unexpected HTTP status: ${response.code}")
+                throw HttpStatusException(response.code)
             }
 
             response.body?.string() ?: throw IOException("Empty response body")

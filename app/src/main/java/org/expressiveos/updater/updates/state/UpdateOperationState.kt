@@ -74,6 +74,7 @@ data class UpdateOperationState(
         fun from(controller: UpdaterController, update: Update): UpdateOperationState {
             val downloadId = update.downloadId
             val status = update.status
+            val hasVerifiedFile = update.hasVerifiedPackage()
             val phase = when {
                 controller.isDownloading(downloadId) -> UpdateOperationPhase.DOWNLOADING
                 status == UpdateStatus.PAUSED -> UpdateOperationPhase.DOWNLOAD_PAUSED
@@ -95,11 +96,14 @@ data class UpdateOperationState(
 
                 status == UpdateStatus.INSTALLATION_SUSPENDED -> UpdateOperationPhase.INSTALLATION_SUSPENDED
                 status == UpdateStatus.INSTALLATION_FAILED -> UpdateOperationPhase.INSTALLATION_FAILED
+                status == UpdateStatus.INSTALLATION_CANCELLED && hasVerifiedFile ->
+                    UpdateOperationPhase.VERIFIED
 
                 else -> UpdateOperationPhase.IDLE
             }
             val canDelete = phase == UpdateOperationPhase.VERIFIED ||
-                    phase == UpdateOperationPhase.VERIFICATION_FAILED
+                    phase == UpdateOperationPhase.VERIFICATION_FAILED ||
+                    (phase == UpdateOperationPhase.INSTALLATION_FAILED && hasVerifiedFile)
             val installBlockedReason = InstallUtils.getBlockedReason(update)
             val isLocal = downloadId == Update.LOCAL_ID
             val isFullyDownloaded = controller.isFullyDownloaded(update)
@@ -110,7 +114,8 @@ data class UpdateOperationState(
                 isFullyDownloaded = isLocal || isFullyDownloaded,
                 installBlockedReason = installBlockedReason,
                 canInstall = installBlockedReason == InstallUtils.BlockedReason.NONE,
-                canExport = phase == UpdateOperationPhase.VERIFIED && !isLocal,
+                canExport = (phase == UpdateOperationPhase.VERIFIED ||
+                        (phase == UpdateOperationPhase.INSTALLATION_FAILED && hasVerifiedFile)) && !isLocal,
                 canDelete = canDelete,
             )
         }

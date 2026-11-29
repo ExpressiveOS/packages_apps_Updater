@@ -4,9 +4,12 @@
  */
 package org.expressiveos.updater.misc;
 
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.net.Uri;
 import android.os.storage.StorageManager;
 import android.util.Log;
 
@@ -171,6 +174,29 @@ public class Utils {
 
     public static boolean isEncrypted(Context context, File file) {
         StorageManager sm = (StorageManager) context.getSystemService(Context.STORAGE_SERVICE);
-        return sm.isEncrypted(file);
+        return sm != null && sm.isEncrypted(file);
+    }
+
+    public static boolean openHttpsUrl(Context context, String rawUrl) {
+        if (rawUrl == null || rawUrl.trim().isEmpty()) {
+            Log.w(TAG, "Refusing to open empty URL");
+            return false;
+        }
+        Uri uri = Uri.parse(rawUrl.trim());
+        if (!"https".equalsIgnoreCase(uri.getScheme())) {
+            Log.w(TAG, "Refusing to open non-HTTPS URL: " + rawUrl);
+            return false;
+        }
+        Intent intent = new Intent(Intent.ACTION_VIEW, uri);
+        if (!(context instanceof Activity)) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        }
+        try {
+            context.startActivity(intent);
+            return true;
+        } catch (ActivityNotFoundException e) {
+            Log.w(TAG, "No activity available to open URL: " + rawUrl, e);
+            return false;
+        }
     }
 }

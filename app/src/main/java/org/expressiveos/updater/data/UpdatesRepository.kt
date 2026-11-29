@@ -5,17 +5,21 @@
 
 package org.expressiveos.updater.data
 
+import android.content.Context
 import android.util.Log
+import androidx.preference.PreferenceManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerializationException
+import org.expressiveos.updater.controller.UpdaterController
 import org.expressiveos.updater.data.source.local.UpdatesLocalDataSource
 import org.expressiveos.updater.data.source.network.UpdatesNetworkDataSource
 import org.expressiveos.updater.data.source.network.toSupportInfo
 import org.expressiveos.updater.data.source.network.toUpdate
 import org.expressiveos.updater.deviceinfo.DeviceInfoUtils
+import org.expressiveos.updater.misc.Constants
 import org.expressiveos.updater.notifications.NotificationHelper
 import org.expressiveos.updater.util.InstallUtils
 import org.expressiveos.updater.util.NetworkMonitor
@@ -25,6 +29,7 @@ import java.io.IOException
 private const val TAG = "UpdatesRepository"
 
 class UpdatesRepository(
+    context: Context,
     private val networkMonitor: NetworkMonitor,
     private val notificationHelper: NotificationHelper,
     private val networkDataSource: UpdatesNetworkDataSource,
@@ -32,6 +37,8 @@ class UpdatesRepository(
     private val systemUpdateInfoPublisher: SystemUpdateInfoPublisher,
     private val appStateRepository: AppStateRepository,
 ) {
+    private val appContext = context.applicationContext
+
     fun observeLocalUpdates(): Flow<List<Update>> =
         localDataSource.observeUpdates().map { updates ->
             preferIncrementals(updates.filter { filterUpdates(it) })
@@ -43,7 +50,7 @@ class UpdatesRepository(
      */
     suspend fun pruneStaleUpdates() = withContext(Dispatchers.IO) {
         val localUpdates = localDataSource.getUpdates()
-        localUpdates.filter { !filterUpdates(it) }.forEach {
+        localUpdates.filter { !filterUpdates(it) && !isProtectedUpdate(it) }.forEach {
             if (it.downloadId != Update.LOCAL_ID) {
                 it.file?.delete()
             }
@@ -102,10 +109,13 @@ class UpdatesRepository(
                 localDataSource.addUpdate(update)
             }
 
-            // Delete temp files and DB entries for updates no longer advertised by the server.
+            // Delete temp files and DB entries for updates no longer advertised by the server,
+            // while protecting any active download/verify/install/pending-reboot update.
             localUpdates.values.filter {
-                it.downloadId !in networkIds && it.downloadId != Update.LOCAL_ID &&
-                        it.downloadUrl != null
+                it.downloadId !in networkIds &&
+                    it.downloadId != Update.LOCAL_ID &&
+                    it.downloadUrl != null &&
+                    !isProtectedUpdate(it)
             }.forEach {
                 it.file?.delete()
                 localDataSource.removeUpdate(it.downloadId)
@@ -114,6 +124,29 @@ class UpdatesRepository(
         systemUpdateInfoPublisher.publish()
 
         return System.currentTimeMillis()
+    }
+
+    private fun isProtectedUpdate(update: Update): Boolean {
+        val downloadId = update.downloadId
+        val controller = UpdaterController.peekInstance()
+        val liveStatus = controller?.getUpdate(downloadId)?.status
+        val effectiveStatus = liveStatus ?: update.status
+        if (effectiveStatus in PROTECTED_STATUSES) {
+            return true
+        }
+        if (controller != null && (
+                controller.isDownloading(downloadId) ||
+                controller.isVerifyingUpdate(downloadId) ||
+                controller.isInstallingUpdate(downloadId) ||
+                controller.isWaitingForReboot(downloadId)
+            )
+        ) {
+            return true
+        }
+        val prefs = PreferenceManager.getDefaultSharedPreferences(appContext)
+        val installingId = prefs.getString(Constants.PREF_INSTALLING_AB_ID, null)
+        val needsRebootId = prefs.getString(Constants.PREF_NEEDS_REBOOT_ID, null)
+        return downloadId == installingId || downloadId == needsRebootId
     }
 
     private fun filterUpdates(update: Update): Boolean {
@@ -148,6 +181,17 @@ class UpdatesRepository(
     }
 
     internal companion object {
+        private val PROTECTED_STATUSES = setOf(
+            UpdateStatus.STARTING,
+            UpdateStatus.DOWNLOADING,
+            UpdateStatus.PAUSED,
+            UpdateStatus.PAUSED_ERROR,
+            UpdateStatus.VERIFYING,
+            UpdateStatus.INSTALLING,
+            UpdateStatus.INSTALLATION_SUSPENDED,
+            UpdateStatus.UPDATED_NEED_REBOOT,
+        )
+
         /**
          * When both an applicable incremental package and a full package are offered for the
          * same target build timestamp, prefer the incremental and drop the redundant full one.

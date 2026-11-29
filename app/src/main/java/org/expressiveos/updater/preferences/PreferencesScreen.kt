@@ -8,6 +8,7 @@
 
 package org.expressiveos.updater.preferences
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
@@ -110,6 +111,7 @@ private fun PreferencesContent(
     )
 
     val layoutDirection = LocalLayoutDirection.current
+    val cardModifier = Modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh)
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
@@ -124,6 +126,7 @@ private fun PreferencesContent(
             PreferenceGroup(title = stringResource(R.string.pref_category_background_sync)) {
                 item {
                     SwitchPreference(
+                        modifier = cardModifier,
                         title = stringResource(R.string.menu_auto_updates_check),
                         summary = stringResource(R.string.menu_auto_updates_check_summary),
                         checked = periodicCheckEnabled,
@@ -135,6 +138,7 @@ private fun PreferencesContent(
                 }
                 item {
                     ListPreference(
+                        modifier = cardModifier,
                         title = stringResource(R.string.menu_auto_updates_check_interval),
                         options = intervalOptions,
                         value = checkInterval.name,
@@ -155,6 +159,7 @@ private fun PreferencesContent(
                 if (isABDevice) {
                     item {
                         SwitchPreference(
+                        modifier = cardModifier,
                             title = stringResource(R.string.menu_stream_updates),
                             summary = stringResource(R.string.menu_stream_updates_summary),
                             checked = streamUpdates,
@@ -167,6 +172,7 @@ private fun PreferencesContent(
                 } else {
                     item {
                         SwitchPreference(
+                        modifier = cardModifier,
                             title = stringResource(R.string.menu_auto_delete_updates),
                             summary = stringResource(R.string.menu_auto_delete_updates_summary),
                             checked = autoDelete,
@@ -180,6 +186,7 @@ private fun PreferencesContent(
 
                 item {
                     SwitchPreference(
+                        modifier = cardModifier,
                         title = stringResource(R.string.menu_metered_network_warning),
                         summary = stringResource(R.string.menu_metered_network_warning_summary),
                         checked = meteredNetworkWarning,
@@ -194,6 +201,7 @@ private fun PreferencesContent(
                     item {
                         val acCharging = batteryState.isAcCharging
                         SwitchPreference(
+                        modifier = cardModifier,
                             title = stringResource(R.string.menu_ab_perf_mode),
                             summary = if (acCharging) {
                                 stringResource(R.string.menu_ab_perf_mode_summary_charging)
@@ -213,6 +221,7 @@ private fun PreferencesContent(
                 if (showRecoveryUpdate) {
                     item {
                         SwitchPreference(
+                        modifier = cardModifier,
                             title = stringResource(R.string.menu_update_recovery),
                             summary = stringResource(R.string.menu_update_recovery_summary),
                             checked = recoveryUpdateEnabled,
@@ -231,6 +240,7 @@ private fun PreferencesContent(
             PreferenceGroup(title = stringResource(R.string.pref_category_appearance)) {
                 item {
                     SwitchPreference(
+                        modifier = cardModifier,
                         title = stringResource(R.string.menu_show_logo),
                         summary = stringResource(R.string.menu_show_logo_summary),
                         checked = showLogo,
@@ -242,6 +252,7 @@ private fun PreferencesContent(
                 }
                 item {
                     SwitchPreference(
+                        modifier = cardModifier,
                         title = stringResource(R.string.menu_show_updater_icon),
                         summary = stringResource(R.string.menu_show_updater_icon_summary),
                         checked = showUpdaterIcon,

@@ -46,6 +46,12 @@ import org.expressiveos.updater.updates.state.UpdateItemStateMapper
 import org.expressiveos.updater.updatescheck.UpdatesCheckState
 import org.expressiveos.updater.updatescheck.rememberUpdatesCheckUiState
 
+enum class ErrorBannerRetryMode {
+    START_DOWNLOAD,
+    RESUME_DOWNLOAD,
+    RETRY_INSTALL,
+}
+
 private data class ImportResultDialogState(
     val title: String,
     val message: String,
@@ -57,7 +63,7 @@ private data class ExplicitErrorBannerState(
     val downloadId: String,
     val title: String,
     val message: String,
-    val retryWithResume: Boolean,
+    val retryMode: ErrorBannerRetryMode,
 )
 
 private data class SnackbarMessageEvent(
@@ -155,14 +161,14 @@ abstract class UpdatesScaffoldActivity : ComponentActivity() {
         downloadId: String,
         title: String,
         message: String,
-        retryWithResume: Boolean,
+        retryMode: ErrorBannerRetryMode,
     ) {
         explicitErrorBanner = ExplicitErrorBannerState(
             eventId = nextEventId++,
             downloadId = downloadId,
             title = title,
             message = message,
-            retryWithResume = retryWithResume,
+            retryMode = retryMode,
         )
     }
 
@@ -287,21 +293,32 @@ private fun UpdatesScaffoldContent(
     val activeItem = updateItems.firstOrNull { it.progress != null } ?: updateItems.firstOrNull()
 
     val persistedErrorUpdate = liveUpdates.firstOrNull {
-        it.status == UpdateStatus.PAUSED_ERROR || it.status == UpdateStatus.VERIFICATION_FAILED
+        it.status == UpdateStatus.PAUSED_ERROR ||
+            it.status == UpdateStatus.VERIFICATION_FAILED ||
+            it.status == UpdateStatus.INSTALLATION_FAILED
     }
 
-    val activeErrorBanner: Pair<UpdateErrorBanner, Boolean>? = when {
+    val activeErrorBanner: Pair<UpdateErrorBanner, ErrorBannerRetryMode>? = when {
         explicitErrorBanner != null -> {
             val key = "explicit:${explicitErrorBanner.eventId}"
             if (dismissedErrorKey == key) {
                 null
             } else {
+                val canRetry = when (explicitErrorBanner.retryMode) {
+                    ErrorBannerRetryMode.RETRY_INSTALL -> {
+                        val target = updaterController?.getUpdate(explicitErrorBanner.downloadId)
+                        target != null &&
+                            (target.hasVerifiedPackage() || networkState.isOnline) &&
+                            updaterController?.isBusy != true
+                    }
+                    else -> networkState.isOnline
+                }
                 UpdateErrorBanner(
                     downloadId = explicitErrorBanner.downloadId,
                     title = explicitErrorBanner.title,
                     message = explicitErrorBanner.message,
-                    canRetry = networkState.isOnline,
-                ) to explicitErrorBanner.retryWithResume
+                    canRetry = canRetry,
+                ) to explicitErrorBanner.retryMode
             }
         }
 
@@ -309,20 +326,37 @@ private fun UpdatesScaffoldContent(
             val key = "status:${persistedErrorUpdate.downloadId}:${persistedErrorUpdate.status.name}"
             if (dismissedErrorKey == key) {
                 null
-            } else if (persistedErrorUpdate.status == UpdateStatus.PAUSED_ERROR) {
-                UpdateErrorBanner(
+            } else when (persistedErrorUpdate.status) {
+                UpdateStatus.PAUSED_ERROR -> UpdateErrorBanner(
                     downloadId = persistedErrorUpdate.downloadId,
                     title = stringResource(R.string.download_paused_error_notification),
                     message = stringResource(R.string.snack_download_failed),
                     canRetry = networkState.isOnline,
-                ) to true
-            } else {
-                UpdateErrorBanner(
+                ) to ErrorBannerRetryMode.RESUME_DOWNLOAD
+
+                UpdateStatus.INSTALLATION_FAILED -> {
+                    val errorCode =
+                        updaterController?.getLastInstallErrorCode(persistedErrorUpdate.downloadId)
+                    val message = if (errorCode != null) {
+                        stringResource(R.string.installing_update_error_code, errorCode)
+                    } else {
+                        stringResource(R.string.installing_update_error)
+                    }
+                    UpdateErrorBanner(
+                        downloadId = persistedErrorUpdate.downloadId,
+                        title = stringResource(R.string.update_failed_notification),
+                        message = message,
+                        canRetry = (persistedErrorUpdate.hasVerifiedPackage() || networkState.isOnline) &&
+                            updaterController?.isBusy != true,
+                    ) to ErrorBannerRetryMode.RETRY_INSTALL
+                }
+
+                else -> UpdateErrorBanner(
                     downloadId = persistedErrorUpdate.downloadId,
                     title = stringResource(R.string.verification_failed_notification),
                     message = stringResource(R.string.snack_download_verification_failed),
                     canRetry = networkState.isOnline,
-                ) to false
+                ) to ErrorBannerRetryMode.START_DOWNLOAD
             }
         }
 
@@ -364,16 +398,16 @@ private fun UpdatesScaffoldContent(
         },
         errorBanner = activeErrorBanner?.first,
         onRetryErrorBanner = {
-            val (banner, retryWithResume) = activeErrorBanner ?: return@SystemUpdateScreen
+            val (banner, retryMode) = activeErrorBanner ?: return@SystemUpdateScreen
             dismissedErrorKey = null
             onClearExplicitErrorBanner()
             val controller = updaterController
             val update = controller?.getUpdate(banner.downloadId)
             if (update != null && actionHandler != null) {
-                val retryAction = if (retryWithResume) {
-                    UpdateActionType.RESUME_DOWNLOAD
-                } else {
-                    UpdateActionType.START_DOWNLOAD
+                val retryAction = when (retryMode) {
+                    ErrorBannerRetryMode.RESUME_DOWNLOAD -> UpdateActionType.RESUME_DOWNLOAD
+                    ErrorBannerRetryMode.START_DOWNLOAD -> UpdateActionType.START_DOWNLOAD
+                    ErrorBannerRetryMode.RETRY_INSTALL -> UpdateActionType.START_INSTALL
                 }
                 actionHandler.perform(UpdateAction(retryAction), update)
                 onControllerStateChanged()

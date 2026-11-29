@@ -31,16 +31,16 @@ import org.expressiveos.updater.UpdatesActivity;
 import org.expressiveos.updater.data.Update;
 import org.expressiveos.updater.data.UpdateStatus;
 import org.expressiveos.updater.data.UserPreferencesRepository;
-import org.expressiveos.updater.misc.Utils;
 import org.expressiveos.updater.notifications.NotificationHelper;
+import org.expressiveos.updater.util.BatteryMonitor;
 import org.expressiveos.updater.util.InstallUtils;
 import org.expressiveos.updater.util.OtaMetadataParser;
 import org.expressiveos.updater.util.RootApps;
 import org.expressiveos.updater.util.StringUtil;
 
-import java.io.IOException;
-import java.time.format.FormatStyle;
 import java.text.NumberFormat;
+import java.time.format.FormatStyle;
+import java.util.concurrent.atomic.AtomicInteger;
 
 public class UpdaterService extends Service {
 
@@ -86,7 +86,8 @@ public class UpdaterService extends Service {
     }
 
     private final IBinder mBinder = new LocalBinder();
-    private boolean mHasClients;
+    private volatile boolean mHasClients;
+    private final AtomicInteger mPendingCleanups = new AtomicInteger(0);
 
     private BroadcastReceiver mBroadcastReceiver;
     private NotificationCompat.Builder mNotificationBuilder;
@@ -95,6 +96,7 @@ public class UpdaterService extends Service {
 
     private UpdaterController mUpdaterController;
     private UserPreferencesRepository mUserPreferencesRepository;
+    private BatteryMonitor.ObservationHandle mBatteryObservation;
 
     private final Object mImportLock = new Object();
     private UpdateImporter mUpdateImporter;
@@ -110,6 +112,7 @@ public class UpdaterService extends Service {
         UpdaterApplication application = (UpdaterApplication) getApplication();
         mUserPreferencesRepository = application.getUserPreferencesRepository();
         mUpdaterController = UpdaterController.getInstance(this);
+        mBatteryObservation = application.getBatteryMonitor().observeWhileActive();
 
         mNotificationManager = getSystemService(NotificationManager.class);
         mNotificationBuilder = new NotificationCompat.Builder(this,
@@ -127,9 +130,16 @@ public class UpdaterService extends Service {
         mBroadcastReceiver = new BroadcastReceiver() {
             @Override
             public void onReceive(Context context, Intent intent) {
+                if (intent == null || intent.getAction() == null) {
+                    return;
+                }
                 String downloadId = intent.getStringExtra(UpdaterController.EXTRA_DOWNLOAD_ID);
                 if (UpdaterController.ACTION_UPDATE_STATUS.equals(intent.getAction())) {
                     Update update = mUpdaterController.getUpdate(downloadId);
+                    if (update == null) {
+                        Log.w(TAG, "Ignoring status broadcast for unknown update: " + downloadId);
+                        return;
+                    }
                     setNotificationTitle(update);
                     Bundle extras = new Bundle();
                     extras.putString(UpdaterController.EXTRA_DOWNLOAD_ID, downloadId);
@@ -137,18 +147,23 @@ public class UpdaterService extends Service {
                     handleUpdateStatusChange(update);
                 } else if (UpdaterController.ACTION_DOWNLOAD_PROGRESS.equals(intent.getAction())) {
                     Update update = mUpdaterController.getUpdate(downloadId);
+                    if (update == null) {
+                        return;
+                    }
                     handleDownloadProgressChange(update);
                 } else if (UpdaterController.ACTION_INSTALL_PROGRESS.equals(intent.getAction())) {
                     Update update = mUpdaterController.getUpdate(downloadId);
+                    if (update == null) {
+                        return;
+                    }
                     setNotificationTitle(update);
                     handleInstallProgress(update);
                 } else if (UpdaterController.ACTION_UPDATE_REMOVED.equals(intent.getAction())) {
                     final boolean isLocalUpdate = Update.LOCAL_ID.equals(downloadId);
                     Bundle extras = mNotificationBuilder.getExtras();
-                    if (!isLocalUpdate && downloadId != null && downloadId.equals(
+                    if (!isLocalUpdate && downloadId != null && extras != null && downloadId.equals(
                             extras.getString(UpdaterController.EXTRA_DOWNLOAD_ID))) {
                         mNotificationBuilder.setExtras(null);
-                        Update update = mUpdaterController.getUpdate(downloadId);
                         mNotificationManager.cancel(NOTIFICATION_ID);
                     }
                 }
@@ -160,12 +175,15 @@ public class UpdaterService extends Service {
         intentFilter.addAction(UpdaterController.ACTION_UPDATE_STATUS);
         intentFilter.addAction(UpdaterController.ACTION_UPDATE_REMOVED);
         registerReceiver(mBroadcastReceiver, intentFilter, Context.RECEIVER_NOT_EXPORTED);
-
     }
 
     @Override
     public void onDestroy() {
         cancelLocalImport();
+        if (mBatteryObservation != null) {
+            mBatteryObservation.close();
+            mBatteryObservation = null;
+        }
         unregisterReceiver(mBroadcastReceiver);
         super.onDestroy();
     }
@@ -196,14 +214,25 @@ public class UpdaterService extends Service {
         if (intent == null || intent.getAction() == null) {
             if (ABUpdateInstaller.isInstallingUpdate(this)) {
                 // The service is being restarted.
+                mUpdaterController.waitForInit();
                 ABUpdateInstaller installer = ABUpdateInstaller.getInstance(this,
                         mUpdaterController, mUserPreferencesRepository);
                 installer.reconnect();
             }
         } else if (ACTION_POST_REBOOT_CLEANUP.equals(intent.getAction())) {
-            String downloadId = intent.getStringExtra(EXTRA_DOWNLOAD_ID);
-            handlePostRebootCleanup(downloadId);
-            tryStopSelf();
+            final String downloadId = intent.getStringExtra(EXTRA_DOWNLOAD_ID);
+            mPendingCleanups.incrementAndGet();
+            new Thread(() -> {
+                try {
+                    mUpdaterController.waitForInit();
+                    handlePostRebootCleanup(downloadId);
+                } catch (Exception e) {
+                    Log.e(TAG, "Post-reboot cleanup failed for " + downloadId, e);
+                } finally {
+                    mPendingCleanups.decrementAndGet();
+                    tryStopSelf();
+                }
+            }, "PostRebootCleanup").start();
         } else if (ACTION_DOWNLOAD_CONTROL.equals(intent.getAction())) {
             String downloadId = intent.getStringExtra(EXTRA_DOWNLOAD_ID);
             int action = intent.getIntExtra(EXTRA_DOWNLOAD_CONTROL, -1);
@@ -214,25 +243,37 @@ public class UpdaterService extends Service {
             } else if (action == DOWNLOAD_CANCEL) {
                 mUpdaterController.cancelDownload(downloadId);
             } else {
-                Log.e(TAG, "Unknown download action");
+                Log.e(TAG, "Unknown download action: " + action);
+                tryStopSelf();
             }
         } else if (ACTION_INSTALL_UPDATE.equals(intent.getAction())) {
             String downloadId = intent.getStringExtra(EXTRA_DOWNLOAD_ID);
             Update update = mUpdaterController.getUpdate(downloadId);
             if (update == null) {
+                mUpdaterController.waitForInit();
+                update = mUpdaterController.getUpdate(downloadId);
+            }
+            if (update == null) {
                 Log.e(TAG, "Update not found: " + downloadId);
+                tryStopSelf();
                 return START_NOT_STICKY;
             }
             if (!InstallUtils.canInstall(update)) {
                 Log.e(TAG, "Update blocked: " + downloadId);
+                tryStopSelf();
                 return START_NOT_STICKY;
             }
             boolean canStreamUpdate = InstallUtils.canStreamUpdate(update,
                     mUserPreferencesRepository.getStreamUpdatesBlocking());
             if (!canStreamUpdate && !update.getStatus().hasVerifiedPackage()) {
-                throw new IllegalArgumentException(update.getDownloadId() + " is not verified");
+                Log.e(TAG, "Cannot install unverified update: " + update.getDownloadId());
+                tryStopSelf();
+                return START_NOT_STICKY;
             }
             try {
+                if (!canStreamUpdate && (update.getFile() == null || !update.getFile().exists())) {
+                    throw new IllegalStateException("Update file missing for " + downloadId);
+                }
                 if (canStreamUpdate || new OtaMetadataParser(update.getFile()).isABUpdate()) {
                     ABUpdateInstaller installer = ABUpdateInstaller.getInstance(this,
                             mUpdaterController, mUserPreferencesRepository);
@@ -246,11 +287,18 @@ public class UpdaterService extends Service {
                             mUpdaterController);
                     installer.install(downloadId);
                 }
-            } catch (IOException | ServiceSpecificException e) {
+            } catch (Exception e) {
                 Log.e(TAG, "Could not install update", e);
-                mUpdaterController.setUpdate(downloadId, mUpdaterController.getUpdate(downloadId)
-                        .withStatus(UpdateStatus.INSTALLATION_FAILED));
-                mUpdaterController.notifyUpdateChange(downloadId);
+                if (e instanceof ServiceSpecificException) {
+                    mUpdaterController.setLastInstallErrorCode(
+                            downloadId, ((ServiceSpecificException) e).errorCode);
+                }
+                Update failedUpdate = mUpdaterController.getUpdate(downloadId);
+                if (failedUpdate != null) {
+                    mUpdaterController.setUpdate(downloadId,
+                            failedUpdate.withStatus(UpdateStatus.INSTALLATION_FAILED));
+                    mUpdaterController.notifyUpdateChange(downloadId);
+                }
             }
         } else if (ACTION_INSTALL_STOP.equals(intent.getAction())) {
             if (UpdateInstaller.isInstalling()) {
@@ -284,6 +332,9 @@ public class UpdaterService extends Service {
             }
         } else if (ACTION_IMPORT_CANCEL.equals(intent.getAction())) {
             cancelLocalImport();
+        } else {
+            Log.e(TAG, "Unknown action: " + intent.getAction());
+            tryStopSelf();
         }
         return ABUpdateInstaller.isInstallingUpdate(this) ? START_STICKY : START_NOT_STICKY;
     }
@@ -435,7 +486,8 @@ public class UpdaterService extends Service {
 
     private void tryStopSelf() {
         if (!mHasClients && !mUpdaterController.hasActiveDownloads() &&
-                !mUpdaterController.isInstallingUpdate() && !isImportingLocalUpdate()) {
+                !mUpdaterController.isInstallingUpdate() && !isImportingLocalUpdate() &&
+                mPendingCleanups.get() == 0) {
             Log.d(TAG, "Service no longer needed, stopping");
             stopSelf();
         }
@@ -467,6 +519,7 @@ public class UpdaterService extends Service {
                 break;
             }
             case DOWNLOADING: {
+                mNotificationBuilder.mActions.clear();
                 String text = getString(R.string.downloading_notification);
                 mNotificationStyle.bigText(text);
                 mNotificationBuilder.setStyle(mNotificationStyle);
@@ -624,6 +677,7 @@ public class UpdaterService extends Service {
             }
             case INSTALLATION_FAILED: {
                 stopForeground(STOP_FOREGROUND_DETACH);
+                mNotificationBuilder.mActions.clear();
                 mNotificationBuilder.setStyle(null);
                 mNotificationBuilder.setSmallIcon(android.R.drawable.stat_sys_warning);
                 mNotificationBuilder.setProgress(0, 0, false);
@@ -637,7 +691,7 @@ public class UpdaterService extends Service {
                 break;
             }
             case INSTALLATION_CANCELLED: {
-                stopForeground(true);
+                stopForeground(STOP_FOREGROUND_REMOVE);
                 tryStopSelf();
                 break;
             }
@@ -705,7 +759,8 @@ public class UpdaterService extends Service {
         intent.setAction(ACTION_DOWNLOAD_CONTROL);
         intent.putExtra(EXTRA_DOWNLOAD_ID, downloadId);
         intent.putExtra(EXTRA_DOWNLOAD_CONTROL, DOWNLOAD_RESUME);
-        return PendingIntent.getService(this, downloadId.hashCode(), intent,
+        int requestCode = downloadId != null ? downloadId.hashCode() : 0;
+        return PendingIntent.getService(this, requestCode, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
@@ -714,7 +769,8 @@ public class UpdaterService extends Service {
         intent.setAction(ACTION_DOWNLOAD_CONTROL);
         intent.putExtra(EXTRA_DOWNLOAD_ID, downloadId);
         intent.putExtra(EXTRA_DOWNLOAD_CONTROL, DOWNLOAD_PAUSE);
-        return PendingIntent.getService(this, downloadId.hashCode() + 1, intent,
+        int requestCode = (downloadId != null ? downloadId.hashCode() : 0) + 1;
+        return PendingIntent.getService(this, requestCode, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
@@ -723,7 +779,8 @@ public class UpdaterService extends Service {
         intent.setAction(ACTION_DOWNLOAD_CONTROL);
         intent.putExtra(EXTRA_DOWNLOAD_ID, downloadId);
         intent.putExtra(EXTRA_DOWNLOAD_CONTROL, DOWNLOAD_CANCEL);
-        return PendingIntent.getService(this, downloadId.hashCode() + 2, intent,
+        int requestCode = (downloadId != null ? downloadId.hashCode() : 0) + 2;
+        return PendingIntent.getService(this, requestCode, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
@@ -731,20 +788,6 @@ public class UpdaterService extends Service {
         final Intent intent = new Intent(this, UpdaterReceiver.class);
         intent.setAction(UpdaterReceiver.ACTION_INSTALL_REBOOT);
         return PendingIntent.getBroadcast(this, 0, intent,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-    }
-
-    private PendingIntent getSuspendInstallationPendingIntent() {
-        final Intent intent = new Intent(this, UpdaterService.class);
-        intent.setAction(ACTION_INSTALL_SUSPEND);
-        return PendingIntent.getService(this, 0, intent,
-                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-    }
-
-    private PendingIntent getResumeInstallationPendingIntent() {
-        final Intent intent = new Intent(this, UpdaterService.class);
-        intent.setAction(ACTION_INSTALL_RESUME);
-        return PendingIntent.getService(this, 0, intent,
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 

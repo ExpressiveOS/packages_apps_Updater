@@ -21,6 +21,7 @@ import org.expressiveos.updater.data.UserPreferencesRepository;
 import org.expressiveos.updater.download.SingleRangeHttpFetcher;
 import org.expressiveos.updater.misc.Constants;
 import org.expressiveos.updater.misc.Utils;
+import org.expressiveos.updater.util.InstallUtils;
 
 import java.io.BufferedReader;
 import java.io.File;
@@ -37,7 +38,6 @@ class ABUpdateInstaller {
 
     private static final String TAG = "ABUpdateInstaller";
 
-    private static final String PREF_INSTALLING_AB_ID = "installing_ab_id";
     private static final String PREF_INSTALLING_SUSPENDED_AB_ID = "installing_suspended_ab_id";
 
     private static ABUpdateInstaller sInstance = null;
@@ -45,10 +45,10 @@ class ABUpdateInstaller {
     private final UpdaterController mUpdaterController;
     private final UserPreferencesRepository mUserPreferencesRepository;
     private final Context mContext;
-    private String mDownloadId;
+    private volatile String mDownloadId;
 
     private final UpdateEngine mUpdateEngine;
-    private boolean mBound;
+    private volatile boolean mBound;
 
     private boolean mFinalizing;
     private int mProgress;
@@ -57,7 +57,12 @@ class ABUpdateInstaller {
 
         @Override
         public void onStatusUpdate(int status, float percent) {
-            Update update = mUpdaterController.getUpdate(mDownloadId);
+            String downloadId = mDownloadId;
+            if (downloadId == null) {
+                installationDone(false);
+                return;
+            }
+            Update update = mUpdaterController.getUpdate(downloadId);
             if (update == null) {
                 // We read the id from a preference, the update could no longer exist
                 installationDone(status == UpdateEngine.UpdateStatusConstants.UPDATED_NEED_REBOOT);
@@ -69,8 +74,8 @@ class ABUpdateInstaller {
                 case UpdateEngine.UpdateStatusConstants.FINALIZING: {
                     if (update.getStatus() != UpdateStatus.INSTALLING) {
                         update = update.withStatus(UpdateStatus.INSTALLING);
-                        mUpdaterController.setUpdate(mDownloadId, update);
-                        mUpdaterController.notifyUpdateChange(mDownloadId);
+                        mUpdaterController.setUpdate(downloadId, update);
+                        mUpdaterController.notifyUpdateChange(downloadId);
                     }
                     mProgress = Math.round(percent * 100);
                     mFinalizing = status == UpdateEngine.UpdateStatusConstants.FINALIZING;
@@ -78,8 +83,8 @@ class ABUpdateInstaller {
                             .setInstallProgress(mProgress)
                             .setFinalizing(mFinalizing)
                             .build();
-                    mUpdaterController.setUpdate(mDownloadId, update);
-                    mUpdaterController.notifyInstallProgress(mDownloadId);
+                    mUpdaterController.setUpdate(downloadId, update);
+                    mUpdaterController.notifyInstallProgress(downloadId);
                 }
                 break;
 
@@ -89,8 +94,8 @@ class ABUpdateInstaller {
                             .setInstallProgress(0)
                             .setStatus(UpdateStatus.UPDATED_NEED_REBOOT)
                             .build();
-                    mUpdaterController.setUpdate(mDownloadId, update);
-                    mUpdaterController.notifyUpdateChange(mDownloadId);
+                    mUpdaterController.setUpdate(downloadId, update);
+                    mUpdaterController.notifyUpdateChange(downloadId);
                 }
                 break;
 
@@ -106,27 +111,42 @@ class ABUpdateInstaller {
         @Override
         public void onPayloadApplicationComplete(int errorCode) {
             if (errorCode != UpdateEngine.ErrorCodeConstants.SUCCESS) {
+                String downloadId = mDownloadId;
                 installationDone(false);
-                Update update = mUpdaterController.getUpdate(mDownloadId);
-                mUpdaterController.setUpdate(mDownloadId, update.toBuilder()
-                        .setInstallProgress(0)
-                        .setStatus(UpdateStatus.INSTALLATION_FAILED)
-                        .build());
-                mUpdaterController.notifyUpdateChange(mDownloadId);
+                if (downloadId == null) {
+                    Log.e(TAG, "Payload application failed with code " + errorCode
+                            + " but downloadId is null");
+                    return;
+                }
+                mUpdaterController.setLastInstallErrorCode(downloadId, errorCode);
+                Update update = mUpdaterController.getUpdate(downloadId);
+                if (update != null) {
+                    mUpdaterController.setUpdate(downloadId, update.toBuilder()
+                            .setInstallProgress(0)
+                            .setStatus(UpdateStatus.INSTALLATION_FAILED)
+                            .build());
+                    mUpdaterController.notifyUpdateChange(downloadId);
+                }
             }
         }
     };
 
     static synchronized boolean isInstallingUpdate(Context context) {
         SharedPreferences pref = PreferenceManager.getDefaultSharedPreferences(context);
-        return pref.getString(ABUpdateInstaller.PREF_INSTALLING_AB_ID, null) != null ||
-                pref.getString(Constants.PREF_NEEDS_REBOOT_ID, null) != null;
+        return pref.getString(Constants.PREF_INSTALLING_AB_ID, null) != null;
     }
 
     static synchronized boolean isInstallingUpdate(Context context, String downloadId) {
+        if (downloadId == null) {
+            return false;
+        }
         SharedPreferences pref = PreferenceManager.getDefaultSharedPreferences(context);
-        return downloadId.equals(pref.getString(ABUpdateInstaller.PREF_INSTALLING_AB_ID, null)) ||
-                TextUtils.equals(pref.getString(Constants.PREF_NEEDS_REBOOT_ID, null), downloadId);
+        return TextUtils.equals(pref.getString(Constants.PREF_INSTALLING_AB_ID, null), downloadId);
+    }
+
+    static synchronized boolean needsReboot(Context context) {
+        SharedPreferences pref = PreferenceManager.getDefaultSharedPreferences(context);
+        return pref.getString(Constants.PREF_NEEDS_REBOOT_ID, null) != null;
     }
 
     static synchronized boolean isInstallingUpdateSuspended(Context context) {
@@ -135,6 +155,9 @@ class ABUpdateInstaller {
     }
 
     static synchronized boolean isWaitingForReboot(Context context, String downloadId) {
+        if (downloadId == null) {
+            return false;
+        }
         String waitingId = PreferenceManager.getDefaultSharedPreferences(context)
                 .getString(Constants.PREF_NEEDS_REBOOT_ID, null);
         return TextUtils.equals(waitingId, downloadId);
@@ -172,51 +195,70 @@ class ABUpdateInstaller {
         return sInstance;
     }
 
+    private void markInstallFailed(String downloadId) {
+        if (downloadId == null) {
+            return;
+        }
+        Update update = mUpdaterController.getUpdate(downloadId);
+        if (update != null) {
+            mUpdaterController.setUpdate(downloadId,
+                    update.withStatus(UpdateStatus.INSTALLATION_FAILED));
+            mUpdaterController.notifyUpdateChange(downloadId);
+        }
+    }
+
     public void install(String downloadId) {
-        if (isInstallingUpdate(mContext)) {
-            Log.e(TAG, "Already installing an update");
+        if (downloadId == null) {
+            Log.e(TAG, "install: downloadId is null");
+            return;
+        }
+        if (isInstallingUpdate(mContext) || needsReboot(mContext)) {
+            Log.e(TAG, "Already installing an update or waiting for reboot");
+            return;
+        }
+
+        Update update = mUpdaterController.getUpdate(downloadId);
+        if (update == null) {
+            Log.e(TAG, "install: Update not found: " + downloadId);
             return;
         }
 
         mDownloadId = downloadId;
-
-        File file = mUpdaterController.getUpdate(mDownloadId).getFile();
+        File file = update.getFile();
         install(file, downloadId);
     }
 
     public void install(File file, String downloadId) {
-        if (!file.exists()) {
+        if (file == null || !file.exists()) {
             Log.e(TAG, "The given update doesn't exist");
-            Update update = mUpdaterController.getUpdate(downloadId);
-            mUpdaterController.setUpdate(downloadId,
-                    update.withStatus(UpdateStatus.INSTALLATION_FAILED));
-            mUpdaterController.notifyUpdateChange(downloadId);
+            markInstallFailed(downloadId);
             return;
         }
 
         long offset;
         String[] headerKeyValuePairs;
         try {
-            ZipFile zipFile = new ZipFile(file);
-            offset = Utils.getZipEntryOffset(zipFile, Constants.AB_PAYLOAD_BIN_PATH);
-            ZipEntry payloadPropEntry = zipFile.getEntry(Constants.AB_PAYLOAD_PROPERTIES_PATH);
-            try (InputStream is = zipFile.getInputStream(payloadPropEntry);
-                 InputStreamReader isr = new InputStreamReader(is);
-                 BufferedReader br = new BufferedReader(isr)) {
-                List<String> lines = new ArrayList<>();
-                for (String line; (line = br.readLine()) != null;) {
-                    lines.add(line);
+            InstallUtils.validatePackageMetadata(file);
+            try (ZipFile zipFile = new ZipFile(file)) {
+                offset = Utils.getZipEntryOffset(zipFile, Constants.AB_PAYLOAD_BIN_PATH);
+                ZipEntry payloadPropEntry = zipFile.getEntry(Constants.AB_PAYLOAD_PROPERTIES_PATH);
+                if (payloadPropEntry == null) {
+                    throw new IOException("Missing " + Constants.AB_PAYLOAD_PROPERTIES_PATH
+                            + " in " + file);
                 }
-                headerKeyValuePairs = new String[lines.size()];
-                headerKeyValuePairs = lines.toArray(headerKeyValuePairs);
+                try (InputStream is = zipFile.getInputStream(payloadPropEntry);
+                     InputStreamReader isr = new InputStreamReader(is, StandardCharsets.UTF_8);
+                     BufferedReader br = new BufferedReader(isr)) {
+                    List<String> lines = new ArrayList<>();
+                    for (String line; (line = br.readLine()) != null;) {
+                        lines.add(line);
+                    }
+                    headerKeyValuePairs = lines.toArray(new String[0]);
+                }
             }
-            zipFile.close();
         } catch (IOException | IllegalArgumentException e) {
             Log.e(TAG, "Could not prepare " + file, e);
-            Update update = mUpdaterController.getUpdate(downloadId);
-            mUpdaterController.setUpdate(downloadId,
-                    update.withStatus(UpdateStatus.INSTALLATION_FAILED));
-            mUpdaterController.notifyUpdateChange(mDownloadId);
+            markInstallFailed(downloadId);
             return;
         }
 
@@ -225,28 +267,47 @@ class ABUpdateInstaller {
     }
 
     public void installStreaming(String downloadId) {
-        if (isInstallingUpdate(mContext)) {
-            Log.e(TAG, "Already installing an update");
+        if (downloadId == null) {
+            Log.e(TAG, "installStreaming: downloadId is null");
+            return;
+        }
+        if (isInstallingUpdate(mContext) || needsReboot(mContext)) {
+            Log.e(TAG, "Already installing an update or waiting for reboot");
             return;
         }
 
-        mDownloadId = downloadId;
+        Update update = mUpdaterController.getUpdate(downloadId);
+        if (update == null || update.getDownloadUrl() == null || !update.hasPayloadFileRanges()) {
+            Log.e(TAG, "Cannot stream update without valid metadata: " + downloadId);
+            markInstallFailed(downloadId);
+            return;
+        }
 
-        Update update = mUpdaterController.getUpdate(mDownloadId);
-        String downloadUrl = update.getDownloadUrl();
+        final String downloadUrl = update.getDownloadUrl();
+        final long payloadOffset = update.getPayloadOffset();
+        final long payloadSize = update.getPayloadSize();
+        final long propsOffset = update.getPayloadPropertiesOffset();
+        final long propsSize = update.getPayloadPropertiesSize();
+
+        mDownloadId = downloadId;
+        mUpdaterController.clearLastInstallErrorCode(downloadId);
+        PreferenceManager.getDefaultSharedPreferences(mContext).edit()
+                .putString(Constants.PREF_INSTALLING_AB_ID, downloadId)
+                .apply();
 
         new Thread(() -> {
             try {
-                String[] headerKeyValuePairs = fetchPayloadProperties(downloadUrl,
-                        update.getPayloadPropertiesOffset(),
-                        update.getPayloadPropertiesSize());
-                applyUpdate(downloadUrl, update.getPayloadOffset(),
-                        update.getPayloadSize(), headerKeyValuePairs);
-            } catch (IOException | ServiceSpecificException e) {
+                String[] headerKeyValuePairs = fetchPayloadProperties(
+                        downloadUrl, propsOffset, propsSize);
+                applyUpdate(downloadUrl, payloadOffset, payloadSize, headerKeyValuePairs);
+            } catch (Exception e) {
                 Log.e(TAG, "Could not prepare streaming update", e);
-                mUpdaterController.setUpdate(downloadId,
-                        update.withStatus(UpdateStatus.INSTALLATION_FAILED));
-                mUpdaterController.notifyUpdateChange(downloadId);
+                installationDone(false);
+                if (e instanceof ServiceSpecificException) {
+                    mUpdaterController.setLastInstallErrorCode(
+                            downloadId, ((ServiceSpecificException) e).errorCode);
+                }
+                markInstallFailed(downloadId);
             }
         }, "UpdaterStreamingInstall").start();
     }
@@ -260,46 +321,61 @@ class ABUpdateInstaller {
 
     private void applyUpdate(String url, long offset, long size,
             String[] headerKeyValuePairs) {
+        String downloadId = mDownloadId;
+        if (downloadId == null) {
+            Log.e(TAG, "applyUpdate: downloadId is null");
+            installationDone(false);
+            return;
+        }
+
         if (!mBound) {
             mBound = mUpdateEngine.bind(mUpdateEngineCallback);
             if (!mBound) {
                 Log.e(TAG, "Could not bind");
-                Update update = mUpdaterController.getUpdate(mDownloadId);
-                mUpdaterController.setUpdate(mDownloadId,
-                        update.withStatus(UpdateStatus.INSTALLATION_FAILED));
-                mUpdaterController.notifyUpdateChange(mDownloadId);
+                installationDone(false);
+                markInstallFailed(downloadId);
                 return;
             }
         }
 
+        mUpdaterController.clearLastInstallErrorCode(downloadId);
         applyPerformanceMode(mUserPreferencesRepository.getAbPerfModeBlocking());
+
+        PreferenceManager.getDefaultSharedPreferences(mContext).edit()
+                .putString(Constants.PREF_INSTALLING_AB_ID, downloadId)
+                .apply();
 
         try {
             mUpdateEngine.applyPayload(url, offset, size, headerKeyValuePairs);
         } catch (ServiceSpecificException e) {
             if (e.errorCode == 66 /* kUpdateAlreadyInstalled */) {
                 installationDone(true);
-                Update update = mUpdaterController.getUpdate(mDownloadId);
-                mUpdaterController.setUpdate(mDownloadId,
-                        update.withStatus(UpdateStatus.UPDATED_NEED_REBOOT));
-                mUpdaterController.notifyUpdateChange(mDownloadId);
+                Update update = mUpdaterController.getUpdate(downloadId);
+                if (update != null) {
+                    mUpdaterController.setUpdate(downloadId,
+                            update.withStatus(UpdateStatus.UPDATED_NEED_REBOOT));
+                    mUpdaterController.notifyUpdateChange(downloadId);
+                }
                 return;
             }
+            installationDone(false);
+            mUpdaterController.setLastInstallErrorCode(downloadId, e.errorCode);
+            throw e;
+        } catch (RuntimeException e) {
+            installationDone(false);
             throw e;
         }
 
-        Update update = mUpdaterController.getUpdate(mDownloadId);
-        mUpdaterController.setUpdate(mDownloadId,
-                update.withStatus(UpdateStatus.INSTALLING));
-        mUpdaterController.notifyUpdateChange(mDownloadId);
-
-        PreferenceManager.getDefaultSharedPreferences(mContext).edit()
-                .putString(PREF_INSTALLING_AB_ID, mDownloadId)
-                .apply();
-
+        Update update = mUpdaterController.getUpdate(downloadId);
+        if (update != null) {
+            mUpdaterController.setUpdate(downloadId,
+                    update.withStatus(UpdateStatus.INSTALLING));
+            mUpdaterController.notifyUpdateChange(downloadId);
+        }
     }
 
     public void reconnect() {
+        mUpdaterController.waitForInit();
         if (!isInstallingUpdate(mContext)) {
             Log.e(TAG, "reconnect: Not installing any update");
             return;
@@ -309,8 +385,13 @@ class ABUpdateInstaller {
             return;
         }
 
-        mDownloadId = PreferenceManager.getDefaultSharedPreferences(mContext)
-                .getString(PREF_INSTALLING_AB_ID, null);
+        String downloadId = PreferenceManager.getDefaultSharedPreferences(mContext)
+                .getString(Constants.PREF_INSTALLING_AB_ID, null);
+        if (downloadId == null) {
+            Log.e(TAG, "reconnect: Missing installing download id");
+            return;
+        }
+        mDownloadId = downloadId;
 
         // We will get a status notification as soon as we are connected
         mBound = mUpdateEngine.bind(mUpdateEngineCallback);
@@ -324,10 +405,16 @@ class ABUpdateInstaller {
 
     private void installationDone(boolean needsReboot) {
         String id = needsReboot ? mDownloadId : null;
-        PreferenceManager.getDefaultSharedPreferences(mContext).edit()
-                .putString(Constants.PREF_NEEDS_REBOOT_ID, id)
-                .remove(PREF_INSTALLING_AB_ID)
-                .apply();
+        SharedPreferences.Editor editor = PreferenceManager.getDefaultSharedPreferences(mContext)
+                .edit()
+                .remove(Constants.PREF_INSTALLING_AB_ID)
+                .remove(PREF_INSTALLING_SUSPENDED_AB_ID);
+        if (id != null) {
+            editor.putString(Constants.PREF_NEEDS_REBOOT_ID, id);
+        } else {
+            editor.remove(Constants.PREF_NEEDS_REBOOT_ID);
+        }
+        editor.apply();
     }
 
     public void cancel() {
@@ -341,19 +428,27 @@ class ABUpdateInstaller {
             return;
         }
 
-        mUpdateEngine.cancel();
+        try {
+            mUpdateEngine.cancel();
+        } catch (Exception e) {
+            Log.w(TAG, "Error cancelling update engine", e);
+        }
+        String downloadId = mDownloadId;
         installationDone(false);
 
-        Update update = mUpdaterController.getUpdate(mDownloadId);
-        mUpdaterController.setUpdate(mDownloadId,
-                update.withStatus(UpdateStatus.INSTALLATION_CANCELLED));
-        mUpdaterController.notifyUpdateChange(mDownloadId);
-
+        if (downloadId != null) {
+            Update update = mUpdaterController.getUpdate(downloadId);
+            if (update != null) {
+                mUpdaterController.setUpdate(downloadId,
+                        update.withStatus(UpdateStatus.INSTALLATION_CANCELLED));
+                mUpdaterController.notifyUpdateChange(downloadId);
+            }
+        }
     }
 
     public void suspend() {
         if (!isInstallingUpdate(mContext)) {
-            Log.e(TAG, "cancel: Not installing any update");
+            Log.e(TAG, "suspend: Not installing any update");
             return;
         }
 
@@ -362,22 +457,31 @@ class ABUpdateInstaller {
             return;
         }
 
-        mUpdateEngine.suspend();
+        try {
+            mUpdateEngine.suspend();
+        } catch (Exception e) {
+            Log.e(TAG, "Error suspending update engine", e);
+            return;
+        }
 
-        Update update = mUpdaterController.getUpdate(mDownloadId);
-        mUpdaterController.setUpdate(mDownloadId,
-                update.withStatus(UpdateStatus.INSTALLATION_SUSPENDED));
-        mUpdaterController.notifyUpdateChange(mDownloadId);
+        String downloadId = mDownloadId;
+        if (downloadId != null) {
+            Update update = mUpdaterController.getUpdate(downloadId);
+            if (update != null) {
+                mUpdaterController.setUpdate(downloadId,
+                        update.withStatus(UpdateStatus.INSTALLATION_SUSPENDED));
+                mUpdaterController.notifyUpdateChange(downloadId);
+            }
 
-        PreferenceManager.getDefaultSharedPreferences(mContext).edit()
-                .putString(PREF_INSTALLING_SUSPENDED_AB_ID, mDownloadId)
-                .apply();
-
+            PreferenceManager.getDefaultSharedPreferences(mContext).edit()
+                    .putString(PREF_INSTALLING_SUSPENDED_AB_ID, downloadId)
+                    .apply();
+        }
     }
 
     public void resume() {
         if (!isInstallingUpdateSuspended(mContext)) {
-            Log.e(TAG, "cancel: No update is suspended");
+            Log.e(TAG, "resume: No update is suspended");
             return;
         }
 
@@ -386,20 +490,29 @@ class ABUpdateInstaller {
             return;
         }
 
-        mUpdateEngine.resume();
+        try {
+            mUpdateEngine.resume();
+        } catch (Exception e) {
+            Log.e(TAG, "Error resuming update engine", e);
+            return;
+        }
 
-        Update update = mUpdaterController.getUpdate(mDownloadId);
-        mUpdaterController.setUpdate(mDownloadId, update.toBuilder()
-                .setStatus(UpdateStatus.INSTALLING)
-                .setInstallProgress(mProgress)
-                .setFinalizing(mFinalizing)
-                .build());
-        mUpdaterController.notifyUpdateChange(mDownloadId);
-        mUpdaterController.notifyInstallProgress(mDownloadId);
+        String downloadId = mDownloadId;
+        if (downloadId != null) {
+            Update update = mUpdaterController.getUpdate(downloadId);
+            if (update != null) {
+                mUpdaterController.setUpdate(downloadId, update.toBuilder()
+                        .setStatus(UpdateStatus.INSTALLING)
+                        .setInstallProgress(mProgress)
+                        .setFinalizing(mFinalizing)
+                        .build());
+                mUpdaterController.notifyUpdateChange(downloadId);
+                mUpdaterController.notifyInstallProgress(downloadId);
+            }
+        }
 
         PreferenceManager.getDefaultSharedPreferences(mContext).edit()
                 .remove(PREF_INSTALLING_SUSPENDED_AB_ID)
                 .apply();
-
     }
 }
