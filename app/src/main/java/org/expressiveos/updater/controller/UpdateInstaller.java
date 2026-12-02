@@ -14,13 +14,13 @@ import org.expressiveos.updater.data.Update;
 import org.expressiveos.updater.data.UpdateStatus;
 import org.expressiveos.updater.deviceinfo.DeviceInfoUtils;
 import org.expressiveos.updater.misc.Constants;
-import org.expressiveos.updater.util.FileUtils;
 import org.expressiveos.updater.misc.Utils;
+import org.expressiveos.updater.util.FileUtils;
 
 import java.io.File;
 import java.io.IOException;
-import java.nio.file.attribute.PosixFilePermission;
 import java.nio.file.Files;
+import java.nio.file.attribute.PosixFilePermission;
 import java.util.HashSet;
 import java.util.Set;
 
@@ -65,6 +65,10 @@ class UpdateInstaller {
         }
 
         Update update = mUpdaterController.getUpdate(downloadId);
+        if (update == null || update.getFile() == null) {
+            Log.e(TAG, "Update or file not found for recovery install: " + downloadId);
+            return;
+        }
         SharedPreferences preferences = PreferenceManager.getDefaultSharedPreferences(mContext);
         long buildTimestamp = DeviceInfoUtils.getBuildDateTimestamp();
         long lastBuildTimestamp = preferences.getLong(Constants.PREF_INSTALL_OLD_TIMESTAMP,
@@ -92,9 +96,12 @@ class UpdateInstaller {
             android.os.RecoverySystem.installPackage(mContext, update);
         } catch (IOException e) {
             Log.e(TAG, "Could not install update", e);
-            mUpdaterController.setUpdate(downloadId, mUpdaterController.getUpdate(downloadId)
-                    .withStatus(UpdateStatus.INSTALLATION_FAILED));
-            mUpdaterController.notifyUpdateChange(downloadId);
+            Update current = mUpdaterController.getUpdate(downloadId);
+            if (current != null) {
+                mUpdaterController.setUpdate(downloadId,
+                        current.withStatus(UpdateStatus.INSTALLATION_FAILED));
+                mUpdaterController.notifyUpdateChange(downloadId);
+            }
         }
     }
 
@@ -115,13 +122,18 @@ class UpdateInstaller {
                         perms.add(PosixFilePermission.OTHERS_READ);
                         perms.add(PosixFilePermission.GROUP_READ);
                         Files.setPosixFilePermissions(uncryptFile.toPath(), perms);
-                    } catch (IOException exception) {}
+                    } catch (IOException exception) {
+                        Log.w(TAG, "Failed to set POSIX permissions on " + uncryptFile, exception);
+                    }
 
                     mCanCancel = false;
-                    if (mPrepareUpdateThread.isInterrupted()) {
-                        mUpdaterController.setUpdate(update.getDownloadId(), mUpdaterController.getUpdate(update.getDownloadId()).toBuilder()
-                                .setStatus(UpdateStatus.INSTALLATION_CANCELLED)
-                                .setInstallProgress(0).build());
+                    if (Thread.currentThread().isInterrupted()) {
+                        Update current = mUpdaterController.getUpdate(update.getDownloadId());
+                        if (current != null) {
+                            mUpdaterController.setUpdate(update.getDownloadId(), current.toBuilder()
+                                    .setStatus(UpdateStatus.INSTALLATION_CANCELLED)
+                                    .setInstallProgress(0).build());
+                        }
                         //noinspection ResultOfMethodCallIgnored
                         uncryptFile.delete();
                     } else {
@@ -131,8 +143,11 @@ class UpdateInstaller {
                     Log.e(TAG, "Could not copy update", e);
                     //noinspection ResultOfMethodCallIgnored
                     uncryptFile.delete();
-                    mUpdaterController.setUpdate(update.getDownloadId(), mUpdaterController.getUpdate(update.getDownloadId())
-                            .withStatus(UpdateStatus.INSTALLATION_FAILED));
+                    Update current = mUpdaterController.getUpdate(update.getDownloadId());
+                    if (current != null) {
+                        mUpdaterController.setUpdate(update.getDownloadId(),
+                                current.withStatus(UpdateStatus.INSTALLATION_FAILED));
+                    }
                 } finally {
                     synchronized (UpdateInstaller.this) {
                         mCanCancel = false;
@@ -149,13 +164,16 @@ class UpdateInstaller {
         sInstallingUpdate = update.getDownloadId();
         mCanCancel = false;
 
-        mUpdaterController.setUpdate(update.getDownloadId(), mUpdaterController.getUpdate(update.getDownloadId())
-                .withStatus(UpdateStatus.INSTALLING));
-        mUpdaterController.notifyUpdateChange(update.getDownloadId());
+        Update current = mUpdaterController.getUpdate(update.getDownloadId());
+        if (current != null) {
+            mUpdaterController.setUpdate(update.getDownloadId(),
+                    current.withStatus(UpdateStatus.INSTALLING));
+            mUpdaterController.notifyUpdateChange(update.getDownloadId());
+        }
     }
 
     public synchronized void cancel() {
-        if (!mCanCancel) {
+        if (!mCanCancel || mPrepareUpdateThread == null) {
             Log.d(TAG, "Nothing to cancel");
             return;
         }

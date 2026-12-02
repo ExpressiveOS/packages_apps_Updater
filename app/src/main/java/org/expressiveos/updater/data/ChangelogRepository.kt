@@ -126,7 +126,8 @@ class ChangelogRepository(private val context: Context) {
             if (file.isFile && file.length() > 0) {
                 try {
                     return file.readText(Charsets.UTF_8)
-                } catch (_: Exception) {
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to read local changelog from $path", e)
                 }
             }
         }

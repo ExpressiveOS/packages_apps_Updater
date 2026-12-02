@@ -28,10 +28,11 @@ class OtaMetadataParser @Throws(IOException::class) constructor(file: File) {
         }
 
         val postcondition = metadata.postcondition
-        sdkLevel = postcondition.sdkLevel.toInt()
-        securityPatchLevel = postcondition.securityPatchLevel
+            ?: throw IOException("Missing postcondition in OTA metadata")
+        sdkLevel = postcondition.sdkLevel?.trim()?.toIntOrNull() ?: 0
+        securityPatchLevel = postcondition.securityPatchLevel.orEmpty()
         timestamp = postcondition.timestamp
-        devices = metadata.precondition?.device?.toList().orEmpty()
+        devices = metadata.precondition?.device?.filterNotNull().orEmpty()
     }
 
     companion object {

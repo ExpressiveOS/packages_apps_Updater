@@ -20,11 +20,16 @@ class SingleRangeHttpFetcher(private val url: String) {
 
     @Throws(IOException::class)
     fun download(offset: Long, size: Long): ByteArray = try {
+        if (offset < 0L || size <= 0L) {
+            throw IOException("Invalid byte range offset=$offset size=$size for $url")
+        }
         val endOffset = offset + size - 1
+        val userAgent = System.getProperty("http.agent")?.takeIf { it.isNotBlank() }
+            ?: DEFAULT_USER_AGENT
         val request = Request.Builder()
             .url(url)
             .header("Range", "bytes=$offset-$endOffset")
-            .header("User-Agent", System.getProperty("http.agent")!!)
+            .header("User-Agent", userAgent)
             .build()
 
         client.newCall(request).execute().use { response ->
@@ -45,7 +50,9 @@ class SingleRangeHttpFetcher(private val url: String) {
                 )
             }
 
-            response.body!!.source().readByteArray(size)
+            val body = response.body
+                ?: throw IOException("Empty response body for $url")
+            body.source().readByteArray(size)
         }
     } catch (e: Exception) {
         Log.e(TAG, "Failed to download range offset=$offset size=$size", e)
@@ -54,5 +61,6 @@ class SingleRangeHttpFetcher(private val url: String) {
 
     companion object {
         private const val TAG = "SingleRangeHttpFetcher"
+        private const val DEFAULT_USER_AGENT = "ExpressiveOS-Updater"
     }
 }

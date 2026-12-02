@@ -16,11 +16,10 @@ import android.widget.Toast;
 
 import androidx.core.app.NotificationCompat;
 
-import org.expressiveos.updater.util.FileUtils;
 import org.expressiveos.updater.notifications.NotificationHelper;
+import org.expressiveos.updater.util.FileUtils;
 
 import java.io.File;
-import java.io.IOException;
 
 public class ExportUpdateService extends Service {
 
@@ -44,15 +43,23 @@ public class ExportUpdateService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (ACTION_START_EXPORTING.equals(intent.getAction())) {
+        if (intent != null && ACTION_START_EXPORTING.equals(intent.getAction())) {
             if (mIsExporting) {
                 Log.e(TAG, "Already exporting an update");
                 Toast.makeText(this, R.string.toast_already_exporting, Toast.LENGTH_SHORT).show();
                 return START_NOT_STICKY;
             }
+            File source = intent.getSerializableExtra(EXTRA_SOURCE_FILE, File.class);
+            Uri destination = intent.getParcelableExtra(EXTRA_DEST_URI, Uri.class);
+            if (destination == null) {
+                destination = intent.getData();
+            }
+            if (source == null || destination == null || !source.exists()) {
+                Log.e(TAG, "Invalid export request: source=" + source + ", dest=" + destination);
+                stopSelf();
+                return START_NOT_STICKY;
+            }
             mIsExporting = true;
-            File source = (File) intent.getSerializableExtra(EXTRA_SOURCE_FILE);
-            Uri destination = intent.getParcelableExtra(EXTRA_DEST_URI);
             startExporting(source, destination);
             Toast.makeText(this, R.string.toast_export_started, Toast.LENGTH_SHORT).show();
         } else {
@@ -87,13 +94,13 @@ public class ExportUpdateService extends Service {
             try {
                 FileUtils.copyFile(mContentResolver, mSource, mDestination);
                 mIsExporting = false;
-                if (!mExportThread.isInterrupted()) {
+                if (!Thread.currentThread().isInterrupted()) {
                     Log.d(TAG, "Completed");
                     mRunnableComplete.run();
                 } else {
                     Log.d(TAG, "Aborted");
                 }
-            } catch (IOException e) {
+            } catch (Exception e) {
                 mIsExporting = false;
                 Log.e(TAG, "Could not copy file", e);
                 mRunnableFailed.run();
@@ -104,7 +111,8 @@ public class ExportUpdateService extends Service {
     }
 
     private void startExporting(File source, Uri destination) {
-        final String fileName = FileUtils.queryName(getContentResolver(), destination);
+        final String queriedName = FileUtils.queryName(getContentResolver(), destination);
+        final String fileName = queriedName != null ? queriedName : source.getName();
         NotificationManager notificationManager = getSystemService(NotificationManager.class);
         NotificationCompat.Builder notificationBuilder = new NotificationCompat.Builder(this,
                 NotificationHelper.CHANNEL_EXPORT);
@@ -117,7 +125,9 @@ public class ExportUpdateService extends Service {
 
         startForeground(NOTIFICATION_ID, notificationBuilder.build(),
                 ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
-        notificationManager.notify(NOTIFICATION_ID, notificationBuilder.build());
+        if (notificationManager != null) {
+            notificationManager.notify(NOTIFICATION_ID, notificationBuilder.build());
+        }
 
         Runnable runnableComplete = () -> {
             notificationStyle.setSummaryText(null);
@@ -127,7 +137,9 @@ public class ExportUpdateService extends Service {
                     getString(R.string.notification_export_success));
             notificationBuilder.setProgress(0, 0, false);
             notificationBuilder.setContentText(fileName);
-            notificationManager.notify(NOTIFICATION_ID, notificationBuilder.build());
+            if (notificationManager != null) {
+                notificationManager.notify(NOTIFICATION_ID, notificationBuilder.build());
+            }
             stopForeground(STOP_FOREGROUND_DETACH);
         };
 
@@ -139,13 +151,15 @@ public class ExportUpdateService extends Service {
                     getString(R.string.notification_export_fail));
             notificationBuilder.setProgress(0, 0, false);
             notificationBuilder.setContentText(null);
-            notificationManager.notify(NOTIFICATION_ID, notificationBuilder.build());
+            if (notificationManager != null) {
+                notificationManager.notify(NOTIFICATION_ID, notificationBuilder.build());
+            }
             stopForeground(STOP_FOREGROUND_DETACH);
         };
 
         ExportRunnable exportRunnable = new ExportRunnable(getContentResolver(), source,
                 destination, runnableComplete, runnableFailed);
-        mExportThread = new Thread(exportRunnable);
+        mExportThread = new Thread(exportRunnable, "UpdaterExport");
         mExportThread.start();
     }
 }

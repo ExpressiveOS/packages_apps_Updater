@@ -7,6 +7,7 @@
 
 package org.expressiveos.updater.data.source.network
 
+import android.util.Log
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -15,6 +16,8 @@ import org.expressiveos.updater.data.SupportInfo
 import org.expressiveos.updater.data.Update
 import org.expressiveos.updater.deviceinfo.DeviceInfoUtils
 import org.expressiveos.updater.misc.Constants
+
+private const val TAG = "NetworkUpdate"
 
 // Commented out fields below are available in production, but not needed in runtime.
 // If you wish to uncomment any of them, please update the README.md to indicate that.
@@ -56,14 +59,24 @@ private data class PackageFileRange(
     val size: Long,
 )
 
-private fun String.parsePackageFileRanges() =
-    split(",").associate { token ->
-        val parts = token.trim().split(":")
-        parts[0].trim() to PackageFileRange(
-            offset = parts[1].trim().toLong(),
-            size = parts[2].trim().toLong(),
-        )
-    }
+private fun String.parsePackageFileRanges(): Map<String, PackageFileRange> =
+    split(",").mapNotNull { token ->
+        val trimmed = token.trim()
+        if (trimmed.isEmpty()) return@mapNotNull null
+        val parts = trimmed.split(":")
+        if (parts.size < 3) {
+            Log.w(TAG, "Ignoring malformed ota_property_files token: $trimmed")
+            return@mapNotNull null
+        }
+        val name = parts[0].trim()
+        val offset = parts[1].trim().toLongOrNull()
+        val size = parts[2].trim().toLongOrNull()
+        if (name.isEmpty() || offset == null || size == null || offset < 0L || size <= 0L) {
+            Log.w(TAG, "Ignoring invalid ota_property_files range: $trimmed")
+            return@mapNotNull null
+        }
+        name to PackageFileRange(offset = offset, size = size)
+    }.toMap()
 
 fun NetworkUpdate.toUpdate(): Update {
     val packageFileRanges = otaPropertyFiles?.parsePackageFileRanges().orEmpty()

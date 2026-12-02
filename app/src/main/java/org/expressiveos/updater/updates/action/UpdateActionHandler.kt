@@ -13,7 +13,6 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.core.net.toUri
 import org.expressiveos.updater.R
 import org.expressiveos.updater.UpdaterApplication
 import org.expressiveos.updater.controller.UpdaterController
@@ -192,24 +191,20 @@ class UpdateActionHandler(
 
             UpdateActionType.EXPORT -> exportUpdate(update)
 
-            UpdateActionType.OPEN_GUIDE -> activity.startActivity(
-                Intent(
-                    Intent.ACTION_VIEW,
-                    activity.getString(
-                        R.string.blocked_update_info_url,
-                        DeviceInfoUtils.device,
-                    ).toUri(),
-                )
+            UpdateActionType.OPEN_GUIDE -> Utils.openHttpsUrl(
+                activity,
+                activity.getString(
+                    R.string.blocked_update_info_url,
+                    DeviceInfoUtils.device,
+                ),
             )
 
-            UpdateActionType.VIEW_DOWNLOADS -> activity.startActivity(
-                Intent(
-                    Intent.ACTION_VIEW,
-                    activity.getString(
-                        R.string.menu_downloads_url,
-                        DeviceInfoUtils.device,
-                    ).toUri(),
-                )
+            UpdateActionType.VIEW_DOWNLOADS -> Utils.openHttpsUrl(
+                activity,
+                activity.getString(
+                    R.string.menu_downloads_url,
+                    DeviceInfoUtils.device,
+                ),
             )
 
             UpdateActionType.REBOOT -> rebootKeepingRoot()
@@ -220,7 +215,10 @@ class UpdateActionHandler(
     // ("Install to inactive slot (After OTA)", which reboots by itself): offer that before
     // rebooting. ExpressiveOS ships no root; this only reminds people who rooted their phone.
     private fun rebootKeepingRoot() {
-        val reboot = { activity.getSystemService(PowerManager::class.java).reboot(null) }
+        val reboot = {
+            activity.getSystemService(PowerManager::class.java)?.reboot(null)
+            Unit
+        }
         val rootApp = RootApps.find(activity)
         if (rootApp == null) {
             reboot()

@@ -8,13 +8,13 @@
 
 package org.expressiveos.updater.ui
 
-import android.content.Intent
 import android.text.format.DateFormat
 import android.text.format.DateUtils
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.calculateEndPadding
 import androidx.compose.foundation.layout.calculateStartPadding
 import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -40,15 +41,19 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.AdminPanelSettings
 import androidx.compose.material.icons.outlined.Android
 import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.Download
 import androidx.compose.material.icons.outlined.ErrorOutline
@@ -92,8 +97,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -101,10 +106,12 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
-import androidx.core.net.toUri
-import com.android.axion.compose.expressive.ExpressiveFloatingToolbar
 import com.android.axion.compose.expressive.ExpressiveMorphButton
 import com.android.axion.compose.expressive.ExpressiveMorphLoadingIndicator
 import com.android.axion.compose.expressive.ExpressiveShapePreset
@@ -128,6 +135,7 @@ import org.expressiveos.updater.R
 import org.expressiveos.updater.data.ChangelogState
 import org.expressiveos.updater.data.SupportInfo
 import org.expressiveos.updater.deviceinfo.DeviceInfoUtils
+import org.expressiveos.updater.misc.Utils
 import org.expressiveos.updater.updates.action.UpdateAction
 import org.expressiveos.updater.updates.action.UpdateActionType
 import org.expressiveos.updater.updates.state.ProgressState
@@ -211,7 +219,6 @@ fun SystemUpdateScreen(
                     onPreferencesClick = onPreferencesClick,
                     showUpdaterIcon = showUpdaterIcon,
                     showLogo = showLogo,
-                    activePulse = isActivelyWorking,
                     supportInfo = supportInfo,
                     updateOverflowActions = updateItem?.actions?.overflow ?: emptyList(),
                     onUpdateAction = onUpdateAction,
@@ -219,7 +226,7 @@ fun SystemUpdateScreen(
             },
         ) { paddingValues ->
             if (isBusy) {
-                Column(
+                BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(
@@ -228,38 +235,46 @@ fun SystemUpdateScreen(
                             start = safeStart + HorizontalPadding,
                             end = safeEnd + HorizontalPadding,
                         ),
-                    horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
+                    val animationSize = minOf(280.dp, (maxHeight * 0.45f).coerceAtLeast(120.dp))
                     Column(
-                        modifier = Modifier.widthIn(max = ContentMaxWidth),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState()),
                         horizontalAlignment = Alignment.CenterHorizontally,
                     ) {
-                        Spacer(modifier = Modifier.height(12.dp))
-                        ExpressiveHeroEmblem(
-                            active = true,
-                            icon = Icons.Outlined.Refresh,
-                            size = 76.dp,
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        ScreenHeader(
-                            headline = headline,
-                            centered = true,
-                        )
-                        Spacer(modifier = Modifier.height(20.dp))
-                        ExpressiveWavyLinearProgress(
-                            progress = null,
-                            modifier = Modifier.fillMaxWidth(),
-                            strokeWidth = 5.dp,
-                            amplitudeDp = 3.dp,
-                        )
-                    }
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth(),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        UpdateCheckAnimation()
+                        Column(
+                            modifier = Modifier.widthIn(max = ContentMaxWidth),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                        ) {
+                            Spacer(modifier = Modifier.height(12.dp))
+                            ExpressiveHeroEmblem(
+                                active = true,
+                                icon = Icons.Outlined.Refresh,
+                                size = 76.dp,
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
+                            ScreenHeader(
+                                headline = headline,
+                                centered = true,
+                            )
+                            Spacer(modifier = Modifier.height(20.dp))
+                            ExpressiveWavyLinearProgress(
+                                progress = null,
+                                modifier = Modifier.fillMaxWidth(),
+                                strokeWidth = 5.dp,
+                                amplitudeDp = 3.dp,
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(24.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = animationSize),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            UpdateCheckAnimation(size = animationSize)
+                        }
                     }
                 }
                 return@Scaffold
@@ -423,10 +438,11 @@ private fun UpdateErrorBannerCard(
                 color = colors.onErrorContainer,
             )
             Spacer(modifier = Modifier.height(14.dp))
-            Row(
+            FlowRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
             ) {
                 OutlinedButton(
                     onClick = {
@@ -438,7 +454,7 @@ private fun UpdateErrorBannerCard(
                     colors = ButtonDefaults.outlinedButtonColors(
                         contentColor = colors.onErrorContainer,
                     ),
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                 ) {
                     Text(
                         text = stringResource(R.string.action_dismiss),
@@ -456,7 +472,7 @@ private fun UpdateErrorBannerCard(
                         containerColor = colors.error,
                         contentColor = colors.onError,
                     ),
-                    modifier = Modifier.defaultMinSize(minHeight = 48.dp),
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                 ) {
                     Text(
                         text = stringResource(R.string.action_retry),
@@ -488,7 +504,7 @@ private fun HeroHeaderSection(
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(PreferenceTokens.CornerRadiusOuter),
-        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
     ) {
         Column(
             modifier = Modifier
@@ -537,7 +553,7 @@ private fun HeroHeaderSection(
                     color = if (supportingTextIsError) {
                         MaterialTheme.colorScheme.errorContainer
                     } else {
-                        MaterialTheme.colorScheme.surfaceContainerHigh
+                        MaterialTheme.colorScheme.surfaceContainerHighest
                     },
                 ) {
                     Text(
@@ -611,10 +627,11 @@ private fun WavyProgressCard(progress: ProgressState) {
                         String.format(locale, "%.0f%%", clampedPercent)
                     }
 
-                    Row(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
                             text = formattedPercent,
@@ -768,12 +785,13 @@ private fun RootRetentionReminderCard(rootApp: RootApps.RootApp) {
                 onClick = {
                     runCatching { context.startActivity(rootApp.launchIntent) }
                 },
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                 selected = false,
                 restingPreset = ExpressiveShapePreset.PILL,
                 pressedPreset = ExpressiveShapePreset.SQUIRCLE,
                 containerColor = MaterialTheme.colorScheme.onTertiaryContainer,
                 contentColor = MaterialTheme.colorScheme.tertiaryContainer,
-                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Outlined.OpenInNew,
@@ -790,6 +808,7 @@ private fun RootRetentionReminderCard(rootApp: RootApps.RootApp) {
 
 @Composable
 private fun BuildMetadataSegmentedGroup(item: UpdateItemState) {
+    val cardSurface = MaterialTheme.colorScheme.surfaceContainerHigh
     val showsInstallInfo = item.progress == null &&
         item.actions.primary.type in setOf(
             UpdateActionType.START_DOWNLOAD,
@@ -818,6 +837,7 @@ private fun BuildMetadataSegmentedGroup(item: UpdateItemState) {
             BasePreference(
                 title = item.buildVersion,
                 summary = item.buildDate,
+                modifier = Modifier.background(cardSurface),
                 icon = SystemUpdateIcon,
                 iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
                 iconBackgroundColor = MaterialTheme.colorScheme.primaryContainer,
@@ -828,6 +848,7 @@ private fun BuildMetadataSegmentedGroup(item: UpdateItemState) {
             BasePreference(
                 title = sourceChannelLabel,
                 summary = packageSummary,
+                modifier = Modifier.background(cardSurface),
                 icon = Icons.Outlined.FolderZip,
                 iconTint = MaterialTheme.colorScheme.onSecondaryContainer,
                 iconBackgroundColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -851,6 +872,7 @@ private fun BuildMetadataSegmentedGroup(item: UpdateItemState) {
                 BasePreference(
                     title = stringResource(R.string.security_update),
                     summary = item.securityUpdate,
+                    modifier = Modifier.background(cardSurface),
                     icon = Icons.Outlined.Security,
                 )
             }
@@ -869,6 +891,7 @@ private fun BuildMetadataSegmentedGroup(item: UpdateItemState) {
                 } else {
                     null
                 },
+                modifier = Modifier.background(cardSurface),
                 icon = if (showsInstallInfo) Icons.Outlined.NetworkCheck else Icons.Outlined.Info,
             )
         }
@@ -878,10 +901,12 @@ private fun BuildMetadataSegmentedGroup(item: UpdateItemState) {
 @Composable
 private fun ChangelogSegmentedSection(changelogState: ChangelogState) {
     if (changelogState is ChangelogState.Idle) return
+    val cardSurface = MaterialTheme.colorScheme.surfaceContainerHigh
 
     Column(verticalArrangement = Arrangement.spacedBy(PreferenceTokens.ItemSpacing)) {
         BasePreference(
             title = stringResource(R.string.changelog_view_all),
+            modifier = Modifier.background(cardSurface),
             icon = Icons.Outlined.Description,
             iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
             iconBackgroundColor = MaterialTheme.colorScheme.primaryContainer,
@@ -891,7 +916,7 @@ private fun ChangelogSegmentedSection(changelogState: ChangelogState) {
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = preferenceShape(PreferencePosition.Bottom),
-            color = MaterialTheme.colorScheme.surfaceContainerLow,
+            color = cardSurface,
         ) {
             Box(
                 modifier = Modifier
@@ -951,12 +976,14 @@ private fun DeviceStatusSegmentedGroup(
     val configuration = LocalConfiguration.current
     val locale = remember(context, configuration.locales) { StringUtil.getCurrentLocale(context) }
     val is24Hour = DateFormat.is24HourFormat(context)
+    val cardSurface = MaterialTheme.colorScheme.surfaceContainerHigh
     val securityPatch = remember(locale) {
         runCatching {
             StringUtil.formatSecurityPatchFullDate(context, DeviceInfoUtils.buildSecurityPatch)
         }.getOrDefault(DeviceInfoUtils.buildSecurityPatch)
     }
-    val buildVersion = remember { DeviceInfoUtils.buildVersion }
+    val installedBuild = remember { DeviceInfoUtils.installedBuildDisplayVersion }
+    val buildType = remember { DeviceInfoUtils.buildType }
     val lastCheckedDate = remember(lastCheckedTimestamp, locale) {
         if (lastCheckedTimestamp <= 0L) {
             ""
@@ -980,11 +1007,12 @@ private fun DeviceStatusSegmentedGroup(
 
     PreferenceGroup {
         if (showDeviceInfo) {
-            if (buildVersion.isNotEmpty()) {
+            if (installedBuild.isNotEmpty()) {
                 item {
                     BasePreference(
-                        title = stringResource(R.string.brand_name),
-                        summary = buildVersion,
+                        title = installedBuild,
+                        summary = buildType.ifEmpty { null },
+                        modifier = Modifier.background(cardSurface),
                         icon = SystemUpdateIcon,
                         iconTint = MaterialTheme.colorScheme.onPrimaryContainer,
                         iconBackgroundColor = MaterialTheme.colorScheme.primaryContainer,
@@ -995,6 +1023,7 @@ private fun DeviceStatusSegmentedGroup(
                 BasePreference(
                     title = stringResource(R.string.header_android_version, DeviceInfoUtils.androidVersion),
                     summary = stringResource(R.string.header_security_update_full, securityPatch),
+                    modifier = Modifier.background(cardSurface),
                     icon = Icons.Outlined.Android,
                 )
             }
@@ -1002,6 +1031,7 @@ private fun DeviceStatusSegmentedGroup(
                 item {
                     BasePreference(
                         title = stringResource(R.string.maintainer_name, maintainer),
+                        modifier = Modifier.background(cardSurface),
                         icon = Icons.Outlined.Person,
                     )
                 }
@@ -1013,6 +1043,7 @@ private fun DeviceStatusSegmentedGroup(
                 BasePreference(
                     title = stringResource(R.string.header_last_check),
                     summary = lastCheckedDate,
+                    modifier = Modifier.background(cardSurface),
                     icon = Icons.Outlined.History,
                     widget = {
                         Text(
@@ -1037,20 +1068,16 @@ private fun CheckForUpdateFloatingBar(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = HorizontalPadding, vertical = 12.dp),
+            .padding(horizontal = HorizontalPadding, vertical = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
-        ExpressiveFloatingToolbar(
-            frosted = true,
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-        ) {
-            ExpressiveToolbarPrimaryPill(
-                label = stringResource(R.string.check_for_update),
-                icon = Icons.Outlined.Refresh,
-                enabled = enabled,
-                onClick = onClick,
-            )
-        }
+        ExpressiveToolbarPrimaryPill(
+            label = stringResource(R.string.check_for_update),
+            icon = Icons.Outlined.Refresh,
+            enabled = enabled,
+            onClick = onClick,
+            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
+        )
     }
 }
 
@@ -1075,6 +1102,7 @@ private fun UpdateActionFloatingBar(
         UpdateActionType.START_INSTALL -> Icons.Outlined.SystemUpdateAlt
         UpdateActionType.REBOOT -> Icons.Outlined.RestartAlt
         UpdateActionType.OPEN_GUIDE -> Icons.Outlined.OpenInNew
+        UpdateActionType.DELETE -> Icons.Outlined.Delete
         UpdateActionType.CANCEL_INSTALL,
         UpdateActionType.CANCEL_DOWNLOAD -> Icons.Outlined.Close
         else -> Icons.Outlined.Info
@@ -1084,23 +1112,25 @@ private fun UpdateActionFloatingBar(
         modifier = modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = HorizontalPadding, vertical = 12.dp),
+            .padding(horizontal = HorizontalPadding, vertical = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
-        ExpressiveFloatingToolbar(
-            frosted = true,
-            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            itemVerticalAlignment = Alignment.CenterVertically,
         ) {
             item.actions.secondary?.let { secondary ->
                 ExpressiveMorphButton(
                     onClick = { onAction(secondary) },
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                     enabled = secondary.enabled,
                     selected = false,
                     restingPreset = ExpressiveShapePreset.PILL,
                     pressedPreset = ExpressiveShapePreset.SQUIRCLE,
                     containerColor = MaterialTheme.colorScheme.secondaryContainer,
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
                 ) {
                     Text(text = secondary.type.title(context))
                 }
@@ -1111,8 +1141,46 @@ private fun UpdateActionFloatingBar(
                 icon = primaryIcon,
                 enabled = primary.enabled,
                 onClick = { onAction(primary) },
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun ExpressiveWordmark(modifier: Modifier = Modifier) {
+    val brand = stringResource(R.string.brand_name)
+    val onSurface = MaterialTheme.colorScheme.onSurface
+    val primary = MaterialTheme.colorScheme.primary
+    val styledBrand = remember(brand, onSurface, primary) {
+        buildAnnotatedString {
+            if (brand.endsWith("OS") && brand.length > 2) {
+                withStyle(SpanStyle(color = onSurface)) {
+                    append(brand.dropLast(2))
+                }
+                withStyle(SpanStyle(color = primary)) {
+                    append("OS")
+                }
+            } else {
+                withStyle(SpanStyle(color = onSurface)) {
+                    append(brand)
+                }
+            }
+        }
+    }
+
+    Box(
+        modifier = modifier,
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = styledBrand,
+            style = MaterialTheme.typography.titleLargeEmphasized,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
     }
 }
 
@@ -1124,7 +1192,6 @@ private fun ScreenHeader(
     Text(
         text = headline,
         style = MaterialTheme.typography.displaySmallEmphasized,
-        fontFamily = DisplaySmallEmphasizedFontFamily,
         color = MaterialTheme.colorScheme.onSurface,
         textAlign = if (centered) TextAlign.Center else TextAlign.Start,
         modifier = Modifier.fillMaxWidth(),
@@ -1141,7 +1208,6 @@ private fun SystemUpdateTopBar(
     onPreferencesClick: () -> Unit,
     showUpdaterIcon: Boolean,
     showLogo: Boolean,
-    activePulse: Boolean = false,
     supportInfo: SupportInfo = SupportInfo(),
     updateOverflowActions: List<UpdateAction> = emptyList(),
     onUpdateAction: (UpdateAction) -> Unit = {},
@@ -1150,39 +1216,42 @@ private fun SystemUpdateTopBar(
     val haptics = rememberExpressiveHaptics()
     var menuExpanded by remember { mutableStateOf(false) }
 
-    Box(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface)
             .statusBarsPadding()
+            .windowInsetsPadding(WindowInsets.displayCutout.only(WindowInsetsSides.Horizontal))
             .padding(horizontal = HorizontalPadding, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
         ExpressiveBackButton(
             onClick = onBackClick,
-            modifier = Modifier.align(Alignment.CenterStart),
         )
 
-        if (showUpdaterIcon) {
-            Icon(
-                imageVector = SystemUpdateIcon,
-                contentDescription = null,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .size(TopLogoHeight),
-                tint = MaterialTheme.colorScheme.primary,
-            )
-        } else if (showLogo) {
-            ExpressiveLogoGlow(
-                contentDescription = stringResource(R.string.brand_name),
-                activePulse = activePulse,
-                logoHeight = TopLogoHeight,
-                modifier = Modifier
-                    .align(Alignment.Center)
-                    .heightIn(min = 48.dp),
-            )
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (showUpdaterIcon) {
+                Icon(
+                    imageVector = SystemUpdateIcon,
+                    contentDescription = null,
+                    modifier = Modifier.size(TopLogoHeight),
+                    tint = MaterialTheme.colorScheme.primary,
+                )
+            } else if (showLogo) {
+                ExpressiveWordmark(
+                    modifier = Modifier
+                        .widthIn(max = 180.dp)
+                        .heightIn(min = 48.dp),
+                )
+            }
         }
 
-        Box(modifier = Modifier.align(Alignment.CenterEnd)) {
+        Box {
             FilledTonalIconButton(
                 onClick = {
                     haptics.performStepTick()
@@ -1238,7 +1307,7 @@ private fun SystemUpdateTopBar(
                         haptics.performStepTick()
                         menuExpanded = false
                         val url = context.getString(R.string.report_issue_url)
-                        context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+                        Utils.openHttpsUrl(context, url)
                     },
                 )
                 listOf(
@@ -1246,13 +1315,14 @@ private fun SystemUpdateTopBar(
                     R.string.support_firmware to supportInfo.firmware,
                     R.string.support_donate to supportInfo.paypal,
                 ).forEach { (titleRes, url) ->
-                    if (url == null) return@forEach
+                    val safeUrl = url?.trim()?.takeIf { it.startsWith("https://", ignoreCase = true) }
+                        ?: return@forEach
                     DropdownMenuItem(
                         text = { Text(stringResource(titleRes)) },
                         onClick = {
                             haptics.performStepTick()
                             menuExpanded = false
-                            context.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()))
+                            Utils.openHttpsUrl(context, safeUrl)
                         },
                     )
                 }

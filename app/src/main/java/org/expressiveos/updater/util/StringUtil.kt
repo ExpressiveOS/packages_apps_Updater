@@ -8,12 +8,14 @@ package org.expressiveos.updater.util
 import android.content.Context
 import android.icu.text.DateFormat
 import android.icu.util.TimeZone
+import android.util.Log
 import java.time.Instant
 import java.time.LocalDate
 import java.time.Year
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
 import java.time.format.FormatStyle
 import java.util.Date
 import java.util.Locale
@@ -21,17 +23,19 @@ import com.android.settingslib.utils.StringUtil as SettingsLibStringUtil
 
 object StringUtil {
 
+    private const val TAG = "StringUtil"
+
     @JvmStatic
     fun getTimeLocalized(context: Context, unixTimestamp: Long): String =
         DateTimeFormatter.ofLocalizedTime(FormatStyle.SHORT)
-            .localizedBy(getCurrentLocale(context)!!)
+            .localizedBy(getCurrentLocale(context))
             .withZone(ZoneId.systemDefault())
             .format(Instant.ofEpochSecond(unixTimestamp))
 
     @JvmStatic
     fun getDateLocalizedUTC(context: Context, style: FormatStyle, unixTimestamp: Long): String =
         DateTimeFormatter.ofLocalizedDate(style)
-            .localizedBy(getCurrentLocale(context)!!)
+            .localizedBy(getCurrentLocale(context))
             .withZone(ZoneOffset.UTC)
             .format(Instant.ofEpochSecond(unixTimestamp))
 
@@ -55,7 +59,12 @@ object StringUtil {
 
     @JvmStatic
     fun formatSecurityPatch(context: Context, securityPatch: String): String {
-        val patchDate = LocalDate.parse(securityPatch)
+        val patchDate = try {
+            LocalDate.parse(securityPatch)
+        } catch (e: DateTimeParseException) {
+            Log.w(TAG, "Invalid security patch date: $securityPatch", e)
+            return securityPatch
+        }
         return DateFormat.getInstanceForSkeleton("MMMy", getCurrentLocale(context))
             .apply { timeZone = TimeZone.getTimeZone("UTC") }
             .format(Date.from(patchDate.atStartOfDay(ZoneOffset.UTC).toInstant()))
@@ -63,13 +72,20 @@ object StringUtil {
 
     @JvmStatic
     fun formatSecurityPatchFullDate(context: Context, securityPatch: String): String {
-        val patchDate = LocalDate.parse(securityPatch)
+        val patchDate = try {
+            LocalDate.parse(securityPatch)
+        } catch (e: DateTimeParseException) {
+            Log.w(TAG, "Invalid security patch date: $securityPatch", e)
+            return securityPatch
+        }
         return DateFormat.getInstanceForSkeleton("yMMMMd", getCurrentLocale(context))
             .apply { timeZone = TimeZone.getTimeZone("UTC") }
             .format(Date.from(patchDate.atStartOfDay(ZoneOffset.UTC).toInstant()))
     }
 
     @JvmStatic
-    fun getCurrentLocale(context: Context): Locale? =
+    fun getCurrentLocale(context: Context): Locale =
         context.resources.configuration.locales.getFirstMatch(context.resources.assets.locales)
+            ?: context.resources.configuration.locales.get(0)
+            ?: Locale.getDefault()
 }

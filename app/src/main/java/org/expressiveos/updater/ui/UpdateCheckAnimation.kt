@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.android.axion.compose.expressive.ExpressiveMorphLoadingIndicator
 import com.android.axion.compose.expressive.rememberExpressiveReducedMotion
@@ -21,23 +22,26 @@ import org.expressiveos.updater.R
 private val AnimationSize = 280.dp
 
 @Composable
-fun UpdateCheckAnimation(modifier: Modifier = Modifier) {
+fun UpdateCheckAnimation(
+    modifier: Modifier = Modifier,
+    size: Dp = AnimationSize,
+) {
     val reducedMotion = rememberExpressiveReducedMotion()
 
     if (reducedMotion) {
         Box(
-            modifier = modifier.size(AnimationSize),
+            modifier = modifier.size(size),
             contentAlignment = Alignment.Center,
         ) {
             ExpressiveMorphLoadingIndicator(
-                size = 96.dp,
+                size = minOf(96.dp, size * 0.45f),
                 contained = true,
             )
         }
     } else {
         Lottie(
             resId = R.raw.loading_shapes_expressive,
-            modifier = modifier.size(AnimationSize),
+            modifier = modifier.size(size),
         )
     }
 }

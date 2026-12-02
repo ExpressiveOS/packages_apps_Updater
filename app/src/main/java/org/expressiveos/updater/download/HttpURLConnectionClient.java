@@ -18,6 +18,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.PriorityQueue;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -27,22 +28,32 @@ public class HttpURLConnectionClient implements DownloadClient {
 
     // Ref: mozilla-mobile/firefox-android AbstractFetchDownloadService.CHUNK_SIZE
     private static final int CHUNK_SIZE = 32 * 1024;
+    private static final int CONNECT_TIMEOUT_MS = 15_000;
+    private static final int READ_TIMEOUT_MS = 30_000;
+    private static final int DUPLICATE_LINK_CONNECT_TIMEOUT_MS = 5_000;
 
-    private HttpURLConnection mClient;
+    private volatile HttpURLConnection mClient;
 
     private final File mDestination;
     private final DownloadClient.ProgressListener mProgressListener;
     private final DownloadClient.DownloadCallback mCallback;
     private final boolean mUseDuplicateLinks;
+    private final AtomicBoolean mCancelled = new AtomicBoolean(false);
 
-    private DownloadThread mDownloadThread;
+    private volatile DownloadThread mDownloadThread;
 
     public class Headers implements DownloadClient.Headers {
         @Override
         public String get(String name) {
-            return mClient.getHeaderField(name);
+            HttpURLConnection client = mClient;
+            return client != null ? client.getHeaderField(name) : null;
         }
 
+    }
+
+    private static void configureTimeouts(HttpURLConnection connection) {
+        connection.setConnectTimeout(CONNECT_TIMEOUT_MS);
+        connection.setReadTimeout(READ_TIMEOUT_MS);
     }
 
     HttpURLConnectionClient(String url, File destination,
@@ -50,6 +61,7 @@ public class HttpURLConnectionClient implements DownloadClient {
             DownloadClient.DownloadCallback callback,
             boolean useDuplicateLinks) throws IOException {
         mClient = (HttpURLConnection) new URL(url).openConnection();
+        configureTimeouts(mClient);
         mDestination = destination;
         mProgressListener = progressListener;
         mCallback = callback;
@@ -76,12 +88,24 @@ public class HttpURLConnectionClient implements DownloadClient {
 
     @Override
     public void cancel() {
-        if (mDownloadThread == null) {
+        DownloadThread thread = mDownloadThread;
+        if (thread == null) {
             Log.e(TAG, "Not downloading");
             return;
         }
-        mDownloadThread.interrupt();
+        mCancelled.set(true);
+        thread.interrupt();
         mDownloadThread = null;
+        final HttpURLConnection client = mClient;
+        if (client != null) {
+            new Thread(() -> {
+                try {
+                    client.disconnect();
+                } catch (Exception e) {
+                    Log.w(TAG, "Error disconnecting HTTP client on cancel", e);
+                }
+            }, "HttpCancelDisconnect").start();
+        }
     }
 
     private void downloadFileResumeInternal() {
@@ -100,6 +124,7 @@ public class HttpURLConnectionClient implements DownloadClient {
             return;
         }
 
+        mCancelled.set(false);
         mDownloadThread = new DownloadThread(resume);
         mDownloadThread.start();
     }
@@ -131,6 +156,10 @@ public class HttpURLConnectionClient implements DownloadClient {
 
         private DownloadThread(boolean resume) {
             mResume = resume;
+        }
+
+        private boolean isCancelled() {
+            return isInterrupted() || mCancelled.get();
         }
 
         private void calculateSpeed(boolean justResumed) {
@@ -192,14 +221,17 @@ public class HttpURLConnectionClient implements DownloadClient {
         private void changeClientUrl(URL newUrl) throws IOException {
             String range = mClient.getRequestProperty("Range");
             mClient.disconnect();
-            mClient = (HttpURLConnection) newUrl.openConnection();
+            HttpURLConnection nextClient = (HttpURLConnection) newUrl.openConnection();
+            configureTimeouts(nextClient);
             if (range != null) {
-                mClient.setRequestProperty("Range", range);
+                nextClient.setRequestProperty("Range", range);
             }
+            mClient = nextClient;
         }
 
         private void handleDuplicateLinks() throws IOException {
-            String protocol = mClient.getURL().getProtocol();
+            URL baseUrl = mClient.getURL();
+            String protocol = baseUrl.getProtocol();
 
             class DuplicateLink {
                 private final String mUrl;
@@ -213,20 +245,32 @@ public class HttpURLConnectionClient implements DownloadClient {
             PriorityQueue<DuplicateLink> duplicates = null;
 
             for (Map.Entry<String, List<String>> entry : mClient.getHeaderFields().entrySet()) {
-                if ("Link".equalsIgnoreCase((entry.getKey()))) {
-                    duplicates = new PriorityQueue<>(entry.getValue().size(),
-                            Comparator.comparingInt(d -> d.mPriority));
+                if ("Link".equalsIgnoreCase(entry.getKey()) && entry.getValue() != null) {
+                    if (duplicates == null) {
+                        duplicates = new PriorityQueue<>(Math.max(1, entry.getValue().size()),
+                                Comparator.comparingInt(d -> d.mPriority));
+                    }
 
                     // https://tools.ietf.org/html/rfc6249
                     // https://tools.ietf.org/html/rfc5988#section-5
                     String regex = "(?i)<([^>]+)>\\s*;\\s*rel=duplicate(?:.*pri=([0-9]+).*|.*)?";
                     Pattern pattern = Pattern.compile(regex);
                     for (String field : entry.getValue()) {
+                        if (field == null) {
+                            continue;
+                        }
                         Matcher matcher = pattern.matcher(field);
                         if (matcher.matches()) {
                             String url = matcher.group(1);
                             String pri = matcher.group(2);
-                            int priority = pri != null ? Integer.parseInt(pri) : 999999;
+                            int priority = 999999;
+                            if (pri != null) {
+                                try {
+                                    priority = Integer.parseInt(pri);
+                                } catch (NumberFormatException e) {
+                                    Log.w(TAG, "Invalid duplicate link priority: " + pri, e);
+                                }
+                            }
                             duplicates.add(new DuplicateLink(url, priority));
                             Log.d(TAG, "Adding duplicate link " + url);
                         } else {
@@ -239,15 +283,19 @@ public class HttpURLConnectionClient implements DownloadClient {
             String newUrl = mClient.getHeaderField("Location");
             for (;;) {
                 try {
-                    URL url = new URL(newUrl);
+                    if (newUrl == null || newUrl.trim().isEmpty()) {
+                        throw new IOException("Missing redirect Location header");
+                    }
+                    URL url = new URL(baseUrl, newUrl.trim());
                     if (!url.getProtocol().equals(protocol)) {
                         // If we hadn't handled duplicate links, we wouldn't have
                         // used this url.
                         throw new IOException("Protocol changes are not allowed");
                     }
-                    Log.d(TAG, "Downloading from " + newUrl);
+                    Log.d(TAG, "Downloading from " + url);
                     changeClientUrl(url);
-                    mClient.setConnectTimeout(5000);
+                    mClient.setConnectTimeout(DUPLICATE_LINK_CONNECT_TIMEOUT_MS);
+                    mClient.setReadTimeout(READ_TIMEOUT_MS);
                     mClient.connect();
                     if (!isSuccessCode(mClient.getResponseCode())) {
                         throw new IOException("Server replied with " + mClient.getResponseCode());
@@ -257,7 +305,6 @@ public class HttpURLConnectionClient implements DownloadClient {
                     if (duplicates != null && !duplicates.isEmpty()) {
                         DuplicateLink link = duplicates.poll();
                         if (link != null) {
-                            duplicates.remove(link);
                             newUrl = link.mUrl;
                             Log.e(TAG, "Using duplicate link " + link.mUrl, e);
                         }
@@ -272,6 +319,7 @@ public class HttpURLConnectionClient implements DownloadClient {
         public void run() {
             boolean justResumed = false;
             try {
+                configureTimeouts(mClient);
                 mClient.setInstanceFollowRedirects(!mUseDuplicateLinks);
                 mClient.connect();
                 int responseCode = mClient.getResponseCode();
@@ -281,17 +329,17 @@ public class HttpURLConnectionClient implements DownloadClient {
                     responseCode = mClient.getResponseCode();
                 }
 
-                mCallback.onResponse(new Headers());
-
                 if (mResume && isPartialContentCode(responseCode)) {
                     justResumed = true;
                     mTotalBytesRead = mDestination.length();
                     Log.d(TAG, "The server fulfilled the partial content request");
                 } else if (mResume || !isSuccessCode(responseCode)) {
                     Log.e(TAG, "The server replied with code " + responseCode);
-                    mCallback.onFailure(isInterrupted());
+                    mCallback.onFailure(isCancelled());
                     return;
                 }
+
+                mCallback.onResponse(new Headers());
 
                 try (
                         InputStream inputStream = mClient.getInputStream();
@@ -300,7 +348,7 @@ public class HttpURLConnectionClient implements DownloadClient {
                     mTotalBytes = mClient.getContentLengthLong() + mTotalBytesRead;
                     byte[] b = new byte[CHUNK_SIZE];
                     int count;
-                    while (!isInterrupted() && (count = inputStream.read(b)) > 0) {
+                    while (!isCancelled() && (count = inputStream.read(b)) > 0) {
                         outputStream.write(b, 0, count);
                         mTotalBytesRead += count;
                         calculateSpeed(justResumed);
@@ -316,7 +364,7 @@ public class HttpURLConnectionClient implements DownloadClient {
 
                     outputStream.flush();
 
-                    if (isInterrupted()) {
+                    if (isCancelled()) {
                         mCallback.onFailure(true);
                     } else {
                         mCallback.onSuccess();
@@ -324,9 +372,12 @@ public class HttpURLConnectionClient implements DownloadClient {
                 }
             } catch (IOException e) {
                 Log.e(TAG, "Error downloading file", e);
-                mCallback.onFailure(isInterrupted());
+                mCallback.onFailure(isCancelled());
             } finally {
-                mClient.disconnect();
+                HttpURLConnection client = mClient;
+                if (client != null) {
+                    client.disconnect();
+                }
             }
         }
     }

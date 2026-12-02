@@ -11,6 +11,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.UpdateEngine
+import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.SharedFlow
@@ -18,13 +19,18 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import org.expressiveos.updater.data.UserPreferencesRepository
 
 class BatteryMonitor(
     private val appContext: Context,
-    coroutineScope: CoroutineScope,
+    private val coroutineScope: CoroutineScope,
     userPreferencesRepository: UserPreferencesRepository,
 ) {
+    fun interface ObservationHandle : AutoCloseable {
+        override fun close()
+    }
+
     data class BatteryState(
         val level: Int,
         val isAcCharging: Boolean,
@@ -49,7 +55,8 @@ class BatteryMonitor(
     // Null on non-AB devices where update_engine is absent.
     private val updateEngine: UpdateEngine? = try {
         UpdateEngine()
-    } catch (_: Exception) {
+    } catch (e: Throwable) {
+        Log.d(TAG, "UpdateEngine unavailable for performance mode control", e)
         null
     }
 
@@ -57,8 +64,8 @@ class BatteryMonitor(
         .onEach {
             try {
                 updateEngine?.setPerformanceMode(currentBatteryState.isAcCharging || it)
-            } catch (_: Throwable) {
-                // Ignored
+            } catch (e: Throwable) {
+                Log.w(TAG, "Could not update A/B performance mode from preference", e)
             }
         }
         .stateIn(
@@ -78,8 +85,8 @@ class BatteryMonitor(
                 if (state.isAcCharging != previousState.isAcCharging) {
                     try {
                         updateEngine?.setPerformanceMode(state.isAcCharging || abPerfMode.value)
-                    } catch (_: Throwable) {
-                        // Ignored
+                    } catch (e: Throwable) {
+                        Log.w(TAG, "Could not update A/B performance mode on charging change", e)
                     }
                 }
                 previousState = state
@@ -87,12 +94,20 @@ class BatteryMonitor(
             }
         }
 
-        appContext.registerReceiver(receiver, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+        appContext.registerReceiver(
+            receiver,
+            IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+            Context.RECEIVER_NOT_EXPORTED,
+        )
 
         trySend(previousState)
 
         awaitClose {
-            appContext.unregisterReceiver(receiver)
+            try {
+                appContext.unregisterReceiver(receiver)
+            } catch (e: IllegalArgumentException) {
+                Log.w(TAG, "Battery receiver was already unregistered", e)
+            }
         }
     }.stateIn(
         scope = coroutineScope,
@@ -100,7 +115,20 @@ class BatteryMonitor(
         initialValue = currentBatteryState
     )
 
+    /**
+     * Subscribes to [batteryState] until [ObservationHandle.close] is called so dynamic AC
+     * performance mode switching stays active while UpdaterService is running in the background.
+     */
+    fun observeWhileActive(): ObservationHandle {
+        val job = coroutineScope.launch {
+            batteryState.collect {}
+        }
+        return ObservationHandle { job.cancel() }
+    }
+
     companion object {
+        private const val TAG = "BatteryMonitor"
+
         private val BATTERYLESS_STATE =
             BatteryState(level = 100, isAcCharging = false, isCharging = false)
 
@@ -111,10 +139,15 @@ class BatteryMonitor(
 
             val level: Int = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
             val scale: Int = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
-            val batteryPct = level * 100 / scale
+            val batteryPct = if (scale > 0 && level >= 0) {
+                (level * 100 / scale).coerceIn(0, 100)
+            } else {
+                0
+            }
 
             val chargePlug: Int = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1)
-            val isAcCharging: Boolean = chargePlug == BatteryManager.BATTERY_PLUGGED_AC
+            val isAcCharging: Boolean =
+                chargePlug > 0 && (chargePlug and BatteryManager.BATTERY_PLUGGED_AC) != 0
 
             val status: Int = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
             val isCharging: Boolean = status == BatteryManager.BATTERY_STATUS_CHARGING

@@ -46,8 +46,10 @@ object FileUtils {
     fun copyFile(cr: ContentResolver, sourceFile: File, destUri: Uri) {
         try {
             FileInputStream(sourceFile).use { input ->
-                cr.openFileDescriptor(destUri, "w")!!.use { pfd ->
-                    FileOutputStream(pfd.fileDescriptor).use { output ->
+                val pfd = cr.openFileDescriptor(destUri, "w")
+                    ?: throw IOException("Could not open file descriptor for $destUri")
+                pfd.use { descriptor ->
+                    FileOutputStream(descriptor.fileDescriptor).use { output ->
                         OsFileUtils.copy(input, output)
                     }
                 }
@@ -64,10 +66,15 @@ object FileUtils {
     @JvmStatic
     fun queryName(resolver: ContentResolver, uri: Uri): String? = try {
         resolver.query(uri, null, null, null, null)?.use { cursor ->
-            cursor.moveToFirst()
-            cursor.getString(cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME))
+            if (cursor.moveToFirst()) {
+                val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                if (index >= 0) cursor.getString(index) else null
+            } else {
+                null
+            }
         }
-    } catch (_: Exception) {
+    } catch (e: Exception) {
+        Log.w(TAG, "Could not query display name for $uri", e)
         null
     }
 }
