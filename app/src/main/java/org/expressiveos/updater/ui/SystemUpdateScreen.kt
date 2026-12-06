@@ -74,8 +74,10 @@ import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuGroup
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.DropdownMenuPopup
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -1268,74 +1270,92 @@ private fun SystemUpdateTopBar(
                     contentDescription = stringResource(R.string.menu_more_options),
                 )
             }
-            DropdownMenu(
+            DropdownMenuPopup(
                 expanded = menuExpanded,
                 onDismissRequest = { menuExpanded = false },
-                shape = ExpressiveShapes.large,
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             ) {
-                if (showCheckAction) {
-                    DropdownMenuItem(
-                        text = { Text(stringResource(R.string.check_for_update)) },
-                        enabled = canCheckForUpdates,
-                        onClick = {
-                            haptics.performConfirm()
-                            menuExpanded = false
-                            onCheckClick()
-                        },
-                    )
-                }
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.local_update_import)) },
-                    onClick = {
-                        haptics.performStepTick()
-                        menuExpanded = false
-                        onLocalUpdateClick()
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.menu_preferences)) },
-                    onClick = {
-                        haptics.performStepTick()
-                        menuExpanded = false
-                        onPreferencesClick()
-                    },
-                )
-                DropdownMenuItem(
-                    text = { Text(stringResource(R.string.report_issues)) },
-                    onClick = {
-                        haptics.performStepTick()
-                        menuExpanded = false
-                        val url = context.getString(R.string.report_issue_url)
-                        Utils.openHttpsUrl(context, url)
-                    },
-                )
-                listOf(
-                    R.string.support_forum to supportInfo.forum,
-                    R.string.support_firmware to supportInfo.firmware,
-                    R.string.support_donate to supportInfo.paypal,
-                ).forEach { (titleRes, url) ->
+                val checkLabel = stringResource(R.string.check_for_update)
+                val localUpdateLabel = stringResource(R.string.local_update_import)
+                val preferencesLabel = stringResource(R.string.menu_preferences)
+                val reportIssuesLabel = stringResource(R.string.report_issues)
+                val supportLinks = listOf(
+                    stringResource(R.string.support_forum) to supportInfo.forum,
+                    stringResource(R.string.support_firmware) to supportInfo.firmware,
+                    stringResource(R.string.support_donate) to supportInfo.paypal,
+                ).mapNotNull { (label, url) ->
                     val safeUrl = url?.trim()?.takeIf { it.startsWith("https://", ignoreCase = true) }
-                        ?: return@forEach
-                    DropdownMenuItem(
-                        text = { Text(stringResource(titleRes)) },
-                        onClick = {
+                        ?: return@mapNotNull null
+                    label to safeUrl
+                }
+                val menuItems = buildList<Triple<String, Boolean, () -> Unit>> {
+                    if (showCheckAction) {
+                        add(
+                            Triple(checkLabel, canCheckForUpdates) {
+                                haptics.performConfirm()
+                                menuExpanded = false
+                                onCheckClick()
+                            }
+                        )
+                    }
+                    add(
+                        Triple(localUpdateLabel, true) {
                             haptics.performStepTick()
                             menuExpanded = false
-                            Utils.openHttpsUrl(context, safeUrl)
-                        },
+                            onLocalUpdateClick()
+                        }
                     )
-                }
-                updateOverflowActions.forEach { action ->
-                    DropdownMenuItem(
-                        text = { Text(action.type.title(context)) },
-                        enabled = action.enabled,
-                        onClick = {
-                            haptics.performConfirm()
+                    add(
+                        Triple(preferencesLabel, true) {
+                            haptics.performStepTick()
                             menuExpanded = false
-                            onUpdateAction(action)
-                        },
+                            onPreferencesClick()
+                        }
                     )
+                    add(
+                        Triple(reportIssuesLabel, true) {
+                            haptics.performStepTick()
+                            menuExpanded = false
+                            val url = context.getString(R.string.report_issue_url)
+                            Utils.openHttpsUrl(context, url)
+                        }
+                    )
+                    supportLinks.forEach { (label, safeUrl) ->
+                        add(
+                            Triple(label, true) {
+                                haptics.performStepTick()
+                                menuExpanded = false
+                                Utils.openHttpsUrl(context, safeUrl)
+                            }
+                        )
+                    }
+                    updateOverflowActions.forEach { action ->
+                        add(
+                            Triple(action.type.title(context), action.enabled) {
+                                haptics.performConfirm()
+                                menuExpanded = false
+                                onUpdateAction(action)
+                            }
+                        )
+                    }
+                }
+                DropdownMenuGroup(
+                    shapes = MenuDefaults.groupShape(index = 0, count = 1).copy(
+                        shape = ExpressiveShapes.large,
+                        inactiveShape = ExpressiveShapes.large,
+                    ),
+                ) {
+                    menuItems.forEachIndexed { index, (label, itemEnabled, itemOnClick) ->
+                        DropdownMenuItem(
+                            selected = false,
+                            text = { Text(label) },
+                            enabled = itemEnabled,
+                            shapes = MenuDefaults.itemShape(
+                                index = index,
+                                count = menuItems.size,
+                            ),
+                            onClick = itemOnClick,
+                        )
+                    }
                 }
             }
         }
