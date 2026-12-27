@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
+     SPDX-FileCopyrightText: ExpressiveOS
      SPDX-FileCopyrightText: The LineageOS Project
      SPDX-License-Identifier: Apache-2.0
 -->
@@ -22,22 +23,41 @@
     <string name="text_download_speed">%1$s, %2$s/s</string>
     <string name="installing_update">Installation d\'une mise à jour du système</string>
     <string name="installing_update_error">Erreur d\'installation</string>
+    <string name="installing_update_error_code">Échec de l\'installation (code d\'erreur <xliff:g id="error_code" example="1">%1$d</xliff:g>).</string>
     <string name="installing_update_finished">Mise à jour en attente de redémarrage</string>
     <string name="finalizing_package">Finalisation de l’installation du paquet</string>
     <string name="preparing_ota_first_boot">Préparation pour le premier démarrage</string>
     <string name="dialog_prepare_zip_message">Préparation de la mise à jour préliminaire</string>
     <string name="dialog_battery_low_title">Batterie faible</string>
     <string name="dialog_battery_low_message_pct">Le niveau de batterie est trop faible. Pour continuer, vous devez avoir au moins <xliff:g id="percent_discharging">%1$d</xliff:g> %% de batterie restante, ou <xliff:g id="percent_charging">%2$d</xliff:g> %% si l\'appareil est en charge.</string>
-    <string name="dialog_scratch_mounted_message"><![CDATA[
-        Merci d\'exécuter les commandes suivantes et de retenter la mise à jour :\n
-        • adb root\n
-        • adb enable-verity\n
-        • adb reboot
-        ]]></string>
+    <string name="dialog_scratch_mounted_message">Merci d\'exécuter les commandes suivantes et de retenter la mise à jour :\n• adb root\n• adb enable-verity\n• adb reboot</string>
     <string name="dialog_scratch_mounted_title">Impossible d\'installer la mise à jour avec OverlayFS monté</string>
     <string name="reboot">Redémarrer</string>
     <string name="menu_preferences">Préférences</string>
+    <string name="preferences_title">Préférences de mise à jour</string>
     <string name="preferences_summary">Synchroniser, télécharger et installer</string>
+    <string name="system_up_to_date_title">Votre système est à jour</string>
+    <string name="update_available_title">Mise à jour système disponible</string>
+    <string name="checking_for_update_title">Recherche de mise à jour…</string>
+    <string name="preparing_update_title">Préparation de la mise à jour système…</string>
+    <string name="downloading_update_title">Téléchargement de la mise à jour système…</string>
+    <string name="installing_update_title">Installation de la mise à jour système…</string>
+    <string name="verifying_update_title">Vérification de la mise à jour système…</string>
+    <string name="update_paused_title">Mise à jour système en pause</string>
+    <string name="action_download_install">Télécharger et installer</string>
+    <string name="downloading_installing_caption">Téléchargement et installation de la mise à jour</string>
+    <string name="metered_warning_footnote">Le téléchargement de mises à jour via un réseau mobile ou un Wi-Fi limité peut entraîner des frais supplémentaires.</string>
+    <string name="changelog_loading">Chargement des changements récents…</string>
+    <string name="changelog_failed">Les changements récents sont temporairement indisponibles.</string>
+    <string name="changelog_empty">Aucun journal des modifications n\'a été fourni pour cette version.</string>
+    <string name="changelog_view_all">Voir tous les changements</string>
+    <string name="updates_check_failed_title">Impossible de vérifier les mises à jour</string>
+    <string name="check_for_update">Rechercher une mise à jour</string>
+    <string name="header_last_check">Dernière vérification</string>
+    <string name="header_android_version_full">Version d\'Android : <xliff:g id="version" example="16">%1$s</xliff:g></string>
+    <string name="header_security_update_full">Mise à jour de sécurité Android : <xliff:g id="date" example="5 July 2026">%1$s</xliff:g></string>
+    <string name="action_back">Retour</string>
+    <string name="menu_more_options">Plus d\'options</string>
     <string name="check_for_updates">Rechercher des mises à jour</string>
     <string name="checking_for_updates">Recherche de mises à jour</string>
     <string name="check_your_internet_connection">Vérifiez votre connexion Internet</string>
@@ -75,7 +95,6 @@
     <string name="header_android_version">Android <xliff:g id="version" example="16">%1$s</xliff:g></string>
     <string name="build_date">Date de compilation</string>
     <string name="security_update">Mise à jour de sécurité</string>
-    <string name="show_changelog">Modifications récentes</string>
     <string name="report_issues">Signaler les bugs</string>
     <string name="header_review_updates">Vérifier les mises à jour et les modifications récentes sur</string>
     <string name="found_bug">Vous avez trouvé un bug ? Signalez-le avec notre guide de rapport de bug :</string>
@@ -101,6 +120,9 @@
     <string name="action_info">Informations</string>
     <string name="action_open_guide">Ouvrir le guide</string>
     <string name="action_delete">Supprimer</string>
+    <string name="action_retry">Réessayer</string>
+    <string name="action_dismiss">Fermer</string>
+    <string name="logo_replay_animation">Rejouer l\'animation du logo</string>
     <string name="confirm_cancel_dialog_title">Annuler le téléchargement</string>
     <string name="confirm_cancel_dialog_message">Annuler le téléchargement et supprimer le fichier ?</string>
     <string name="confirm_delete_dialog_title">Supprimer le fichier</string>
@@ -132,5 +154,6 @@
     <string name="local_update_import_success_title">Mise à jour importée</string>
     <string name="local_update_import_success_message">Date de compilation : <xliff:g id="build_date" example="Apr 27">%1$s</xliff:g>\n\nAppuyez sur la mise à jour importée pour voir les actions disponibles.</string>
     <string name="local_update_import_failure">Impossible d\'importer la mise à jour locale</string>
+    <string name="local_update_import_cancelled">Importation de la mise à jour locale annulée</string>
     <string name="local_update_name">Mise à jour locale</string>
 </resources>
