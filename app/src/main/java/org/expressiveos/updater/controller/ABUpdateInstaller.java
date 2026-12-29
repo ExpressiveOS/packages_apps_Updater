@@ -6,11 +6,14 @@ package org.expressiveos.updater.controller;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.PowerManager;
 import android.os.ServiceSpecificException;
 import android.os.UpdateEngine;
 import android.os.UpdateEngineCallback;
 import android.text.TextUtils;
 import android.util.Log;
+
+import java.util.concurrent.TimeUnit;
 
 import androidx.preference.PreferenceManager;
 
@@ -48,6 +51,11 @@ class ABUpdateInstaller {
     private volatile String mDownloadId;
 
     private final UpdateEngine mUpdateEngine;
+    // Keeps the phone awake while update_engine installs: without it the device suspends when the
+    // screen turns off and the installation stops until it is woken. Renewed on every progress
+    // report, so the timeout only ends it if update_engine stops reporting.
+    private final PowerManager.WakeLock mInstallWakeLock;
+    private static final long INSTALL_WAKELOCK_TIMEOUT_MS = TimeUnit.MINUTES.toMillis(20);
     private volatile boolean mBound;
 
     private boolean mFinalizing;
@@ -77,6 +85,7 @@ class ABUpdateInstaller {
                         mUpdaterController.setUpdate(downloadId, update);
                         mUpdaterController.notifyUpdateChange(downloadId);
                     }
+                    holdInstallWakeLock();
                     mProgress = Math.round(percent * 100);
                     mFinalizing = status == UpdateEngine.UpdateStatusConstants.FINALIZING;
                     update = update.toBuilder()
@@ -183,6 +192,9 @@ class ABUpdateInstaller {
         mUserPreferencesRepository = userPreferencesRepository;
         mContext = context.getApplicationContext();
         mUpdateEngine = new UpdateEngine();
+        mInstallWakeLock = mContext.getSystemService(PowerManager.class)
+                .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Updater:install");
+        mInstallWakeLock.setReferenceCounted(false);
     }
 
     static synchronized ABUpdateInstaller getInstance(Context context,
@@ -345,6 +357,7 @@ class ABUpdateInstaller {
                 .putString(Constants.PREF_INSTALLING_AB_ID, downloadId)
                 .apply();
 
+        holdInstallWakeLock();
         try {
             mUpdateEngine.applyPayload(url, offset, size, headerKeyValuePairs);
         } catch (ServiceSpecificException e) {
@@ -401,9 +414,23 @@ class ABUpdateInstaller {
         }
 
         applyPerformanceMode(mUserPreferencesRepository.getAbPerfModeBlocking());
+        if (!isInstallingUpdateSuspended(mContext)) {
+            holdInstallWakeLock();
+        }
+    }
+
+    private void holdInstallWakeLock() {
+        mInstallWakeLock.acquire(INSTALL_WAKELOCK_TIMEOUT_MS);
+    }
+
+    private void releaseInstallWakeLock() {
+        if (mInstallWakeLock.isHeld()) {
+            mInstallWakeLock.release();
+        }
     }
 
     private void installationDone(boolean needsReboot) {
+        releaseInstallWakeLock();
         String id = needsReboot ? mDownloadId : null;
         SharedPreferences.Editor editor = PreferenceManager.getDefaultSharedPreferences(mContext)
                 .edit()
@@ -463,6 +490,7 @@ class ABUpdateInstaller {
             Log.e(TAG, "Error suspending update engine", e);
             return;
         }
+        releaseInstallWakeLock();
 
         String downloadId = mDownloadId;
         if (downloadId != null) {
@@ -496,6 +524,7 @@ class ABUpdateInstaller {
             Log.e(TAG, "Error resuming update engine", e);
             return;
         }
+        holdInstallWakeLock();
 
         String downloadId = mDownloadId;
         if (downloadId != null) {
