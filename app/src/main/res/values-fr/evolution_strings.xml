@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: ExpressiveOS
+     SPDX-FileCopyrightText: The LineageOS Project
+     SPDX-License-Identifier: Apache-2.0
+-->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <string name="maintainer_name">Mainteneur : <xliff:g id="maintainer" example="Maintainer Name">%1$s</xliff:g></string>
+    <string name="support_forum">Forum</string>
+    <string name="support_firmware">Micrologiciel</string>
+    <string name="support_donate">Faire un don</string>
+    <string name="pref_category_appearance">Apparence</string>
+    <string name="menu_show_logo">Afficher le logo</string>
+    <string name="menu_show_logo_summary">Afficher le logo ExpressiveOS sur l\'écran principal</string>
+    <string name="menu_show_updater_icon">Afficher l\'icône de mise à jour</string>
+    <string name="menu_show_updater_icon_summary">Afficher l\'icône de mise à jour dans la barre supérieure. Si désactivé, le logo ExpressiveOS s\'affiche à la place</string>
+    <string name="keep_root_dialog_title">Conserver le root ?</string>
+    <string name="keep_root_dialog_message"><xliff:g id="root_app" example="Magisk">%1$s</xliff:g> est installé. Pour conserver le root, ouvrez-le maintenant, appuyez sur Installer et choisissez « Installer dans l\'emplacement inactif (après OTA) ». Il rootera le système mis à jour et redémarrera l\'appareil.\n\nSi vous redémarrez maintenant, le système mis à jour démarrera sans root, et vous pourrez le rooter à nouveau plus tard de la manière habituelle.</string>
+    <string name="keep_root_open_app">Ouvrir <xliff:g id="root_app" example="Magisk">%1$s</xliff:g></string>
+    <string name="keep_root_reboot_now">Redémarrer maintenant</string>
+    <string name="keep_root_notification">Mise à jour installée. Pour conserver le root, ouvrez <xliff:g id="root_app" example="Magisk">%1$s</xliff:g> et choisissez « Installer dans l\'emplacement inactif (après OTA) » avant de redémarrer.</string>
+    <string name="blocked_update_dialog_message_patch_level">Cette mise à jour contient le correctif de sécurité de <xliff:g id="update_patch" example="November 2026">%1$s</xliff:g>, mais ce téléphone signale <xliff:g id="phone_patch" example="December 2026">%2$s</xliff:g>. L\'installation d\'un correctif de sécurité plus ancien efface toutes les données ; la mise à jour est donc bloquée.\n\nSi votre téléphone est rooté, un module modifiant les propriétés système peut lui faire signaler un correctif plus récent. Désactivez ce module, redémarrez et vérifiez de nouveau les mises à jour.</string>
+</resources>

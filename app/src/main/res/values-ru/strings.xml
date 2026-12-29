@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
+     SPDX-FileCopyrightText: ExpressiveOS
      SPDX-FileCopyrightText: The LineageOS Project
      SPDX-License-Identifier: Apache-2.0
 -->
@@ -22,22 +23,41 @@
     <string name="text_download_speed">%1$s, %2$s/с</string>
     <string name="installing_update">Установка обновления системы</string>
     <string name="installing_update_error">Ошибка установки</string>
+    <string name="installing_update_error_code">Ошибка установки (код ошибки <xliff:g id="error_code" example="1">%1$d</xliff:g>).</string>
     <string name="installing_update_finished">Обновление в ожидании перезагрузки</string>
     <string name="finalizing_package">Завершение установки</string>
     <string name="preparing_ota_first_boot">Подготовка к первому запуску</string>
     <string name="dialog_prepare_zip_message">Подготовка обновления</string>
     <string name="dialog_battery_low_title">Низкий заряд батареи</string>
     <string name="dialog_battery_low_message_pct">Заряд батареи слишком мал. Для продолжения требуется не менее <xliff:g id="percent_discharging">%1$d</xliff:g>%% или более <xliff:g id="percent_charging">%2$d</xliff:g>%% при подключенном зарядном устройстве.</string>
-    <string name="dialog_scratch_mounted_message"><![CDATA[
-        Выполните следующие команды и повторите попытку обновления:\n
-        • adb root\n
-        • adb enable-verity\n
-        • adb reboot
-        ]]></string>
+    <string name="dialog_scratch_mounted_message">Выполните следующие команды и повторите попытку обновления:\n• adb root\n• adb enable-verity\n• adb reboot</string>
     <string name="dialog_scratch_mounted_title">Невозможно установить обновление при примонтированной OverlayFS</string>
     <string name="reboot">Перезапуск</string>
     <string name="menu_preferences">Настройки</string>
+    <string name="preferences_title">Настройки обновлений</string>
     <string name="preferences_summary">Синхронизация, загрузка и установка</string>
+    <string name="system_up_to_date_title">Установлена последняя версия системы</string>
+    <string name="update_available_title">Доступно обновление системы</string>
+    <string name="checking_for_update_title">Проверка обновлений…</string>
+    <string name="preparing_update_title">Подготовка обновления системы…</string>
+    <string name="downloading_update_title">Загрузка обновления системы…</string>
+    <string name="installing_update_title">Установка обновления системы…</string>
+    <string name="verifying_update_title">Проверка обновления системы…</string>
+    <string name="update_paused_title">Обновление системы приостановлено</string>
+    <string name="action_download_install">Скачать и установить</string>
+    <string name="downloading_installing_caption">Загрузка и установка обновления</string>
+    <string name="metered_warning_footnote">Загрузка обновлений по мобильной сети или тарифицируемому Wi-Fi может повлечь дополнительные расходы.</string>
+    <string name="changelog_loading">Загрузка списка изменений…</string>
+    <string name="changelog_failed">Список последних изменений временно недоступен.</string>
+    <string name="changelog_empty">Для этой сборки список изменений не указан.</string>
+    <string name="changelog_view_all">Все изменения</string>
+    <string name="updates_check_failed_title">Не удалось проверить обновления</string>
+    <string name="check_for_update">Проверить обновления</string>
+    <string name="header_last_check">Последняя проверка</string>
+    <string name="header_android_version_full">Версия Android: <xliff:g id="version" example="16">%1$s</xliff:g></string>
+    <string name="header_security_update_full">Обновление безопасности Android: <xliff:g id="date" example="5 July 2026">%1$s</xliff:g></string>
+    <string name="action_back">Назад</string>
+    <string name="menu_more_options">Ещё</string>
     <string name="check_for_updates">Проверка обновлений</string>
     <string name="checking_for_updates">Проверка обновлений</string>
     <string name="check_your_internet_connection">Проверьте подключение к интернету</string>
@@ -75,7 +95,6 @@
     <string name="header_android_version">Android <xliff:g id="version" example="16">%1$s</xliff:g></string>
     <string name="build_date">Дата сборки</string>
     <string name="security_update">Обновления безопасности</string>
-    <string name="show_changelog">Последние изменения</string>
     <string name="report_issues">Сообщить о проблемах</string>
     <string name="header_review_updates">Просмотр обновлений и последних изменений на</string>
     <string name="found_bug">Нашли ошибку? Сообщите об этом с помощью нашего руководства по исправлению ошибок:</string>
@@ -101,6 +120,9 @@
     <string name="action_info">Информация</string>
     <string name="action_open_guide">Открыть руководство</string>
     <string name="action_delete">Удалить</string>
+    <string name="action_retry">Повторить</string>
+    <string name="action_dismiss">Закрыть</string>
+    <string name="logo_replay_animation">Повторить анимацию логотипа</string>
     <string name="confirm_cancel_dialog_title">Отменить загрузку</string>
     <string name="confirm_cancel_dialog_message">Отменить загрузку и удалить файл?</string>
     <string name="confirm_delete_dialog_title">Удалить файл</string>
@@ -132,5 +154,6 @@
     <string name="local_update_import_success_title">Обновление импортировано</string>
     <string name="local_update_import_success_message">Дата сборки: <xliff:g id="build_date" example="Apr 27">%1$s</xliff:g>\n\tНажмите на импортированное обновление, чтобы просмотреть доступные действия.</string>
     <string name="local_update_import_failure">Не удалось импортировать локальное обновление</string>
+    <string name="local_update_import_cancelled">Импорт локального обновления отменён</string>
     <string name="local_update_name">Локальное обновление</string>
 </resources>

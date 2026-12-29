@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+     SPDX-FileCopyrightText: ExpressiveOS
+     SPDX-FileCopyrightText: The LineageOS Project
+     SPDX-License-Identifier: Apache-2.0
+-->
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <string name="maintainer_name">Сопровождающий: <xliff:g id="maintainer" example="Maintainer Name">%1$s</xliff:g></string>
+    <string name="support_forum">Форум</string>
+    <string name="support_firmware">Прошивка</string>
+    <string name="support_donate">Поддержать</string>
+    <string name="pref_category_appearance">Внешний вид</string>
+    <string name="menu_show_logo">Показывать логотип</string>
+    <string name="menu_show_logo_summary">Отображать логотип ExpressiveOS на главном экране</string>
+    <string name="menu_show_updater_icon">Показывать значок обновлений</string>
+    <string name="menu_show_updater_icon_summary">Отображать значок обновлений на верхней панели. Если отключено, вместо него показывается логотип ExpressiveOS</string>
+    <string name="keep_root_dialog_title">Сохранить root-доступ?</string>
+    <string name="keep_root_dialog_message">Установлено приложение <xliff:g id="root_app" example="Magisk">%1$s</xliff:g>. Чтобы сохранить root-доступ, откройте его сейчас, нажмите «Установить» и выберите «Установка в неактивный слот (после OTA)». Оно установит root в обновлённую систему и перезагрузит устройство.\n\nЕсли перезагрузить сейчас, обновлённая система запустится без root-доступа, и его можно будет получить заново обычным способом.</string>
+    <string name="keep_root_open_app">Открыть <xliff:g id="root_app" example="Magisk">%1$s</xliff:g></string>
+    <string name="keep_root_reboot_now">Перезагрузить сейчас</string>
+    <string name="keep_root_notification">Обновление установлено. Чтобы сохранить root-доступ, откройте <xliff:g id="root_app" example="Magisk">%1$s</xliff:g> и выберите «Установка в неактивный слот (после OTA)» перед перезагрузкой.</string>
+    <string name="blocked_update_dialog_message_patch_level">Это обновление содержит патч безопасности <xliff:g id="update_patch" example="November 2026">%1$s</xliff:g>, но устройство сообщает о патче <xliff:g id="phone_patch" example="December 2026">%2$s</xliff:g>. Установка более старого патча безопасности сотрёт все данные, поэтому обновление заблокировано.\n\nЕсли на телефоне есть root-доступ, системные свойства может подменять модуль. Отключите этот модуль, перезагрузите устройство и проверьте обновления снова.</string>
+</resources>
